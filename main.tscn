@@ -1,0 +1,31 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://render/block_renderer.gd" id="2_renderer"]
+[ext_resource type="Script" path="res://ui/orbit_camera.gd" id="3_camera"]
+[ext_resource type="Script" path="res://render/water_renderer.gd" id="4_water"]
+
+[sub_resource type="Environment" id="Environment_sky"]
+background_mode = 1
+background_color = Color(0.62, 0.8, 0.95, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.85, 0.9, 1, 1)
+ambient_light_energy = 0.5
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_sky")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+script = ExtResource("3_camera")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.25, 0.433, 0, 0.866, 0.5, -0.5, -0.433, 0.75, 0, 10, 0)
+
+[node name="BlockRenderer" type="Node3D" parent="."]
+script = ExtResource("2_renderer")
+
+[node name="WaterRenderer" type="Node3D" parent="."]
+script = ExtResource("4_water")

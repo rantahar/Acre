@@ -1,0 +1,23 @@
+## Block mesh generator: saves one rounded block mesh per block type.
+##
+## Run from the project root after changing block shapes or colours:
+##   godot --headless --path . --script res://tools/generate_block_meshes.gd
+## Writes BlockType.mesh_path(type) for every type in BlockType.NAMES.
+extends SceneTree
+
+const BlockTypeScript := preload("res://blocks/block_type.gd")
+const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
+
+
+func _init() -> void:
+	DirAccess.make_dir_recursive_absolute(BlockTypeScript.MESH_DIR)
+	for type in BlockTypeScript.NAMES:
+		var mesh: ArrayMesh = RoundedBlockScript.build(Vector3(1.0, BlockTypeScript.BLOCK_HEIGHT, 1.0))
+		var material := StandardMaterial3D.new()
+		material.albedo_color = BlockTypeScript.COLORS[type]
+		material.roughness = 0.7
+		mesh.surface_set_material(0, material)
+		var path: String = BlockTypeScript.mesh_path(type)
+		var err := ResourceSaver.save(mesh, path)
+		print("%s: %s" % [path, error_string(err)])
+	quit()
