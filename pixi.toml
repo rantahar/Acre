@@ -1,0 +1,14 @@
+[workspace]
+name = "acre"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+cxx-compiler = "*"
+scons = "*"
+
+[tasks]
+# Downloads godot-cpp (the C++ bindings) into native/godot-cpp.
+fetch-godot-cpp = "bash native/fetch_godot_cpp.sh"
+# Builds the native extension into native/bin.
+build-native = "scons -C native -j8"

@@ -45,6 +45,18 @@ func show_grid(grid: BlockGrid) -> void:
 		add_child(_make_layer(type, cells_by_type[type]))
 
 
+## Every drawn block as cell -> block type, from the cells each layer was
+## given; for checking that the drawing matches the grid.
+func drawn_blocks() -> Dictionary:
+	var blocks := {}
+	for layer in get_children():
+		if layer.is_queued_for_deletion() or not layer.has_meta("block_type"):
+			continue
+		for cell in layer.get_meta("cells"):
+			blocks[cell] = layer.get_meta("block_type")
+	return blocks
+
+
 ## Whether any neighbour of a cell is empty.
 func _is_exposed(grid: BlockGrid, cell: Vector3i) -> bool:
 	for offset in _NEIGHBOURS:
@@ -64,5 +76,7 @@ func _make_layer(type: int, cells: Array) -> MultiMeshInstance3D:
 		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, to_world(cells[i])))
 	var layer := MultiMeshInstance3D.new()
 	layer.name = BlockType.NAMES[type]
+	layer.set_meta("block_type", type)
+	layer.set_meta("cells", cells)
 	layer.multimesh = multimesh
 	return layer

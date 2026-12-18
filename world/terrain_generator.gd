@@ -79,7 +79,7 @@ func generate() -> BlockGrid:
 		_carve(column, rock, dirt, green)
 	var bed := _widen(route, rock, dirt, green)
 	river_bed = bed
-	var grid := BlockGrid.new(size)
+	var grid := BlockGrid.create(size)
 	for y in size.y:
 		for x in size.x:
 			_fill_column(grid, Vector2i(x, y), rock, dirt, green)

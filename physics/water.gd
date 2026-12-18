@@ -2,10 +2,9 @@
 ##
 ## Water is counted in units, UNITS_PER_BLOCK to a block of water, as
 ## floating point numbers. Less than MIN_AMOUNT in a cell counts as dry, and a
-## flow below MIN_FLOW stops, so still water comes to rest. A cell can hold any
-## number of units; only water overlaps water, and solid blocks hold
-## none. Sources hold water too: each adds SOURCE_RATE units to its own cell
-## every tick, but never raises the pressure there above SOURCE_MAX_PRESSURE,
+## flow below MIN_FLOW stops, so still water comes to rest. A cell holds at
+## most MAX_UNITS units, and solid blocks hold none. Sources hold water too:
+## each adds SOURCE_RATE units to its own cell every tick, but never raises the pressure there above SOURCE_MAX_PRESSURE,
 ## so a closed basin fills to a fixed depth.
 ##
 ## Vertical movement follows the compressible cellular automaton of W-Shade
@@ -112,6 +111,13 @@ func flow(cell: Vector3i, direction: Vector3i) -> float:
 func add(cell: Vector3i, units: float) -> void:
 	if holds_water(cell):
 		_amounts[cell] = amount(cell) + units
+
+
+## Removes up to `units` from a cell and returns how many were removed.
+func take(cell: Vector3i, units: float) -> float:
+	var taken := minf(units, amount(cell))
+	_set_amount(cell, amount(cell) - taken)
+	return taken
 
 
 ## Cells holding at least MIN_AMOUNT units.

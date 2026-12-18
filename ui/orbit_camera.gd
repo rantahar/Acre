@@ -4,6 +4,9 @@
 ## along the ground, and the wheel zooms in and out. Moving keeps the ground
 ## at the focus point under the cursor, so far-away ground does not race
 ## past when grabbed near the horizon.
+##
+## Keys do the same: W/A/S/D move, Q/E turn around the focus point, R/F tilt
+## the view up and down, and T/G zoom in and out.
 class_name OrbitCamera
 extends Camera3D
 
@@ -16,6 +19,12 @@ const MAX_DISTANCE := 150.0
 ## Pitch limits in radians: about 10 and 85 degrees above the ground.
 const MIN_PITCH := 0.17
 const MAX_PITCH := 1.48
+## Key movement speed, in screen heights of ground per second.
+const KEY_MOVE_SPEED := 0.6
+## Key turn and tilt speed, in radians per second.
+const KEY_TURN_SPEED := 1.5
+## Key zoom, as a distance factor per second.
+const KEY_ZOOM_FACTOR := 2.5
 
 ## Point the camera looks at and turns around.
 var focus := Vector3.ZERO
@@ -44,6 +53,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			_turn(event.relative)
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			_pan(event.relative)
+
+
+func _process(delta: float) -> void:
+	var move := Vector2(_key_axis(KEY_A, KEY_D), _key_axis(KEY_W, KEY_S))
+	var turn := Vector2(_key_axis(KEY_E, KEY_Q), _key_axis(KEY_F, KEY_R))
+	var zoom := _key_axis(KEY_T, KEY_G)
+	if move != Vector2.ZERO:
+		var pixels_per_second := KEY_MOVE_SPEED * get_viewport().get_visible_rect().size.y
+		_pan(-move * pixels_per_second * delta)
+	if turn != Vector2.ZERO:
+		_turn(turn * KEY_TURN_SPEED * delta / ROTATE_SPEED)
+	if zoom != 0.0:
+		_zoom(pow(KEY_ZOOM_FACTOR, zoom * delta))
+
+
+## -1 while only `negative` is held, 1 while only `positive` is, else 0.
+func _key_axis(negative: Key, positive: Key) -> float:
+	return float(Input.is_physical_key_pressed(positive)) - float(Input.is_physical_key_pressed(negative))
 
 
 func _zoom(factor: float) -> void:

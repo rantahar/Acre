@@ -1,4 +1,5 @@
-## Main scene: generates a map, runs the water and draws both.
+## Main scene: generates a map, runs the water, draws both and places a
+## steward at work.
 extends Node3D
 
 const MAP_SIZE := Vector3i(64, 64, 16)
@@ -29,6 +30,7 @@ func _ready() -> void:
 	_water = Water.new(_grid)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
+	_add_steward(Vector2i(centre.x, centre.y))
 
 
 func _process(delta: float) -> void:
@@ -37,3 +39,16 @@ func _process(delta: float) -> void:
 		_since_tick = fmod(_since_tick, TICK_SECONDS)
 		_water.tick()
 		_water_renderer.show_water(_water, _grid)
+
+
+## Places a steward on top of the highest block in a column and gives it
+## the first job, building in that column.
+func _add_steward(column: Vector2i) -> void:
+	var cell := Vector3i(column.x, column.y, MAP_SIZE.z - 1)
+	while cell.z > 0 and _grid.get_block(cell - Vector3i(0, 0, 1)) == BlockType.EMPTY:
+		cell.z -= 1
+	_grid.clearance = Steward.CLEARANCE
+	var steward := Steward.new(_grid, _water, cell)
+	steward.job = FirstJob.new(_grid, _water, column)
+	steward.blocks_changed.connect(_renderer.show_grid.bind(_grid))
+	add_child(steward)
