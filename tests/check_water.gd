@@ -2,7 +2,7 @@
 ##
 ## Checks that water is conserved and levels out in a closed box, falls one
 ## cell per tick, fills a closed box from a source to SOURCE_MAX_PRESSURE,
-## flows steadily in an open channel without overtopping, and stays in the
+## levels out in both shafts of a U-tube, flows steadily in an open channel without overtopping, and stays in the
 ## river bed on generated maps. Exits with code 1 if any check fails.
 ##   godot --headless --path . --script res://tests/check_water.gd
 extends SceneTree
@@ -18,6 +18,7 @@ func _init() -> void:
 	_check_settle()
 	_check_fall()
 	_check_source_box()
+	_check_u_tube()
 	_check_channel()
 	for map_seed in RIVER_SEEDS:
 		_check_river(map_seed)
@@ -119,6 +120,22 @@ func _check_fall() -> void:
 	_expect(absf(water.amount(Vector3i(1, 1, 1)) - Water.UNITS_PER_BLOCK) < 0.01,
 		"fall: the whole block lands (%.2f units on the floor)" % water.amount(Vector3i(1, 1, 1)))
 
+
+## Water poured into one shaft of a U-tube levels out at the same height in
+## both shafts. The shafts are 1 wide and joined by a tunnel at the bottom
+## under a solid ceiling.
+func _check_u_tube() -> void:
+	var grid := _hollow(Vector3i(9, 3, 12), Vector3i(1, 1, 1), Vector3i(8, 2, 2))
+	grid.fill_box(Vector3i(1, 1, 1), Vector3i(2, 2, 12), BlockType.EMPTY)
+	grid.fill_box(Vector3i(7, 1, 1), Vector3i(8, 2, 12), BlockType.EMPTY)
+	var water := Water.new(grid)
+	for z in range(1, 11):
+		water.add(Vector3i(1, 1, z), Water.UNITS_PER_BLOCK)
+	for t in 1000:
+		water.tick()
+	var left := _depth(water, 1, 1, 12)
+	var right := _depth(water, 7, 1, 12)
+	_expect(absf(left - right) < 0.1, "u-tube: shafts level (left %.2f, right %.2f blocks)" % [left, right])
 
 ## A source in a closed 5 x 5 box fills it to SOURCE_MAX_PRESSURE (4 blocks)
 ## with a flat surface.

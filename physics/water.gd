@@ -26,7 +26,7 @@ const UNITS_PER_BLOCK := 100
 ## Share of the pressure difference added to a flow per tick.
 const PUSH_SHARE := 0.125
 ## Share of each flow lost to friction per tick.
-const FRICTION_SHARE := 0.02
+const FRICTION_SHARE := 0.05
 ## Units a source adds to its cell per tick.
 const SOURCE_RATE := 10.0
 ## Pressure at which a source stops adding water.
