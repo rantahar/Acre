@@ -1,90 +1,63 @@
-## Water: amounts of water per cell, flowing by hydraulic head.
+## Water: amounts of water per cell, flowing by pressure.
 ##
-## Water is counted in units, UNITS_PER_BLOCK to a block of water, as
-## floating point numbers. Less than MIN_AMOUNT in a cell counts as dry, and a
-## flow below MIN_FLOW stops, so still water comes to rest. A cell holds at
-## most MAX_UNITS units, and solid blocks hold none. Sources hold water too:
-## each adds SOURCE_RATE units to its own cell every tick, but never raises the pressure there above SOURCE_MAX_PRESSURE,
-## so a closed basin fills to a fixed depth.
+## Each cell holds an amount of water in units, UNITS_PER_BLOCK to a full
+## block. Water moves sideways by the virtual pipe model (Mei et al. 2007):
+## every cell keeps a flow f toward each of its four side neighbours, in units
+## per tick, and each tick updates it as
 ##
-## Vertical movement follows the compressible cellular automaton of W-Shade
-## ("Simple Fluid Simulation with Cellular Automata"): it has no momentum, so
-## nothing is thrown upward. A cell under another full one may hold
-## COMPRESSION more units than it, so a deep column is a little denser at the
-## bottom. Each tick:
-## 1. Water falls: going up from the bottom, each cell moves into the cell
-##    below what that cell can still take (filled, then compressed), at most
-##    MAX_VERTICAL units. Falling water so drops about a block per tick.
-## 2. Water flows sideways (below).
-## 3. Overfull water rises: going down from the top, each cell holding more
-##    than its share of the water it and the cell above hold together moves
-##    the extra up, at most MAX_VERTICAL units. Water pushed sideways into the
-##    bottom of a full column so rises in it.
+##   f = (1 - FRICTION_SHARE) * f + PUSH_SHARE * (p - p_n)
 ##
-## Sideways movement follows the virtual pipe model (Mei et al. 2007), layer
-## by layer. The head of a cell is its height plus the pressure on it:
-## z * UNITS_PER_BLOCK plus the units in the cell and in the unbroken run of
-## water cells above it. With stacked water every wet cell of a column has
-## about the head of the column's water surface. Every cell keeps a flow
-## (momentum) toward each of its four side neighbours, in units per tick. In
-## the sideways step, all at once:
-## 1. Friction takes FRICTION_SHARE of each flow.
-## 2. The head difference to the neighbour, times PUSH_SHARE and divided by
-##    the number of wet cells in the cell's stack, is added; so two columns
-##    exchange the same total however deep they are, as in a 2D model. A
-##    negative difference slows the flow; flows never go below zero, and
-##    flows below MIN_FLOW become zero.
-## 3. Flows into solid blocks are zero.
-## 4. Each flow is at most MAX_FLOW. If a cell's flows add up to more than it
-##    holds, they are scaled down to what it holds; if the flows into a cell
-##    add up to more than its room (MAX_UNITS less what it holds, plus what
-##    it sends out), they are scaled down to that room. The scaled flows are
-##    the momentum kept for the next tick.
-## 5. Each flow moves that many units. Water flowing off the map is lost.
-## Still water in a connected body has the same surface height everywhere,
-## so it stays still.
+## where p and p_n are the pressures of the cell and of the neighbour on the
+## same layer. The pressure of a cell is the water in it and in the unbroken
+## run of water cells above it, so a pressure difference on one layer is a
+## difference in surface height. Flows below MIN_FLOW become 0, flows are at
+## most MAX_FLOW, and they are scaled down so that a cell sends no more than it
+## holds and receives no more than it has room for (MAX_UNITS). Each flow then
+## moves that many units; water flowing off the map is lost.
+##
+## Vertically, water keeps no momentum: it falls into the cell below until that
+## cell holds a full block, and water beyond a full block rises into the cell
+## above, at most one cell per tick either way.
 class_name Water
 extends RefCounted
 
-## Units of water that make one block of water.
+## Units of water in a full block.
 const UNITS_PER_BLOCK := 100
-## Share of the head difference a push adds to a flow per tick.
+## Share of the pressure difference added to a flow per tick.
 const PUSH_SHARE := 0.125
-## Share of each flow that friction takes per tick.
+## Share of each flow lost to friction per tick.
 const FRICTION_SHARE := 0.02
-## Units each source adds to its own cell per tick.
+## Units a source adds to its cell per tick.
 const SOURCE_RATE := 10.0
-## Pressure (units in the source cell and the water above it) at which a
-## source stops adding water: 4 blocks.
+## Pressure at which a source stops adding water.
 const SOURCE_MAX_PRESSURE := 4.0 * UNITS_PER_BLOCK
-## Units below which a cell counts as dry and its water is dropped.
+## Below this a cell counts as dry.
 const MIN_AMOUNT := 0.01
-## Units per tick below which a flow stops.
+## Below this a flow stops.
 const MIN_FLOW := 0.01
-## Units a cell must hold to be drawn as water.
+## Units a cell needs to be drawn as water.
 const VISIBLE_AMOUNT := 1.0
-## Units a cell may hold beyond the cell above it (0.02 blocks per level).
-const COMPRESSION := 2.0
-## Largest number of units that moves up or down out of a cell per tick.
-const MAX_VERTICAL := float(UNITS_PER_BLOCK)
-## Most units a cell can hold: water flows into a cell only while there is
-## room, and what is pressed in beyond a full block rises.
+## Most units a cell can hold. The extra over a full block rises.
 const MAX_UNITS := 110.0
-## Largest sideways flow through one face, in units per tick (caps momentum).
-const MAX_FLOW := 50.0
+## Largest flow through one face, in units per tick.
+const MAX_FLOW := PUSH_SHARE * UNITS_PER_BLOCK
 
+## Sideways directions, in the order of each cell's flows.
 const _DIRECTIONS: Array[Vector3i] = [
 	Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0),
 ]
 
 var _grid: BlockGrid
-var _amounts := {}  # cell -> units, only cells holding water
-var _flows := {}  # cell -> PackedFloat32Array of flows, one per _DIRECTIONS entry
+## Cell to units, wet cells only.
+var _amounts := {}
+## Cell to its four flows, one per [constant _DIRECTIONS] entry.
+var _flows := {}
 var _sources: Array[Vector3i] = []
 
 
-## Args:
-##   grid: The static world. Its SOURCE blocks become water sources.
+## Creates the water for a grid. The grid's SOURCE blocks become sources.
+##
+## [param grid]: The world.
 func _init(grid: BlockGrid) -> void:
 	_grid = grid
 	for z in grid.size.z:
@@ -94,38 +67,58 @@ func _init(grid: BlockGrid) -> void:
 					_sources.append(Vector3i(x, y, z))
 
 
-## Water units in a cell.
+## Water in a cell.
+##
+## [param cell]: The cell.
+##
+## Returns: Units in the cell, 0 if dry.
 func amount(cell: Vector3i) -> float:
 	return _amounts.get(cell, 0.0)
 
 
-## Flow out of a cell toward a side neighbour (`direction` a unit step), in
-## units per tick. Vertical movement keeps no flow, so it is always 0.
+## Sideways flow out of a cell, as of the last tick.
+##
+## [param cell]: The cell.
+## [param direction]: One of [constant _DIRECTIONS].
+##
+## Returns: Units per tick, 0 for a dry cell or a vertical direction.
 func flow(cell: Vector3i, direction: Vector3i) -> float:
 	var flows: PackedFloat32Array = _flows.get(cell, PackedFloat32Array())
 	var i := _DIRECTIONS.find(direction)
 	return flows[i] if i >= 0 and i < flows.size() else 0.0
 
 
-## Adds water units to a cell that can hold water.
+## Adds water to a cell, if it can hold water.
+##
+## [param cell]: The cell.
+## [param units]: Units to add.
 func add(cell: Vector3i, units: float) -> void:
 	if holds_water(cell):
 		_amounts[cell] = amount(cell) + units
 
 
-## Removes up to `units` from a cell and returns how many were removed.
+## Removes water from a cell, at most what it holds.
+##
+## [param cell]: The cell.
+## [param units]: Units to take.
+##
+## Returns: Units removed.
 func take(cell: Vector3i, units: float) -> float:
 	var taken := minf(units, amount(cell))
 	_set_amount(cell, amount(cell) - taken)
 	return taken
 
 
-## Cells holding at least MIN_AMOUNT units.
+## Lists the cells that hold water.
+##
+## Returns: Cells holding at least [constant MIN_AMOUNT] units.
 func wet_cells() -> Array:
 	return _amounts.keys()
 
 
-## Cells holding at least VISIBLE_AMOUNT units, the ones drawn as water.
+## Lists the cells that hold enough water to be drawn.
+##
+## Returns: Cells with at least [constant VISIBLE_AMOUNT] units.
 func visible_cells() -> Array:
 	return _amounts.keys().filter(
 		func(cell: Vector3i) -> bool: return _amounts[cell] >= VISIBLE_AMOUNT
@@ -133,6 +126,10 @@ func visible_cells() -> Array:
 
 
 ## Whether a cell can hold water: inside the grid and empty or a source.
+##
+## [param cell]: The cell.
+##
+## Returns: True if water can be in the cell.
 func holds_water(cell: Vector3i) -> bool:
 	if not _grid.contains(cell):
 		return false
@@ -140,7 +137,7 @@ func holds_water(cell: Vector3i) -> bool:
 	return type == BlockType.EMPTY or type == BlockType.SOURCE
 
 
-## Advances the water by one tick.
+## Advances one tick: sources, fall, sideways flow, rise.
 func tick() -> void:
 	for source in _sources:
 		var room := SOURCE_MAX_PRESSURE - _column_pressure(source)
@@ -151,31 +148,33 @@ func tick() -> void:
 	_rise()
 
 
-## Moves water sideways by the pipe model (see the file comment).
+## Updates the flows and moves the water sideways. All flows are applied at
+## once.
 func _flow_sideways() -> void:
 	var pressure := _pressures()
-	var stacks := _stack_sizes()
+	# Only wet cells keep flows; a cell that went dry loses its momentum.
 	var new_flows := {}
 	for cell in _amounts:
-		new_flows[cell] = _update_flows(cell, pressure, stacks[cell])
+		new_flows[cell] = _update_flows(cell, pressure)
 	_flows = new_flows
 	_limit_inflows()
-	var change := {}  # cell -> change in units
 	for cell in _flows:
 		var flows: PackedFloat32Array = _flows[cell]
 		for i in _DIRECTIONS.size():
 			if flows[i] == 0.0:
 				continue
 			var target: Vector3i = cell + _DIRECTIONS[i]
-			change[cell] = change.get(cell, 0.0) - flows[i]
+			_amounts[cell] = amount(cell) - flows[i]
+			# Water flowing off the map is lost.
 			if _grid.contains(target):
-				change[target] = change.get(target, 0.0) + flows[i]
-	for cell in change:
-		_set_amount(cell, amount(cell) + change[cell])
+				_amounts[target] = amount(target) + flows[i]
+	for cell in _amounts.keys():
+		if _amounts[cell] < MIN_AMOUNT:
+			_amounts.erase(cell)
 
 
-## Scales down the flows into every cell that would receive more than it has
-## room for: MAX_UNITS less what it holds, plus what it sends out.
+## Scales down the flows into each cell to the room it has: [constant MAX_UNITS]
+## less what it holds, plus what it sends out.
 func _limit_inflows() -> void:
 	var inflow := {}  # cell -> units flowing in
 	for cell in _flows:
@@ -205,7 +204,8 @@ func _limit_inflows() -> void:
 		_flows[cell] = flows
 
 
-## Lets water fall into the cell below, from the bottom cells up.
+## Fills each cell below up to a full block. Going bottom up, water falls one
+## cell per tick.
 func _fall() -> void:
 	var cells := _amounts.keys()
 	cells.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return a.z < b.z)
@@ -215,13 +215,14 @@ func _fall() -> void:
 			continue
 		var units := amount(cell)
 		var units_below := amount(below)
-		var limit := minf(minf(units, MAX_VERTICAL), MAX_UNITS - units_below)
-		var moved := clampf(_bottom_share(units + units_below) - units_below, 0.0, maxf(limit, 0.0))
-		_set_amount(cell, units - moved)
-		_set_amount(below, units_below + moved)
+		var moved := clampf(UNITS_PER_BLOCK - units_below, 0.0, units)
+		if moved > 0.0:
+			_set_amount(cell, units - moved)
+			_set_amount(below, units_below + moved)
 
 
-## Lets overfull water rise into the cell above, from the top cells down.
+## Moves water beyond a full block into the cell above. Going top down, it
+## rises one cell per tick.
 func _rise() -> void:
 	var cells := _amounts.keys()
 	cells.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return a.z > b.z)
@@ -230,24 +231,16 @@ func _rise() -> void:
 		if not holds_water(above):
 			continue
 		var units := amount(cell)
-		var units_above := amount(above)
-		var moved := clampf(units - _bottom_share(units + units_above), 0.0, MAX_VERTICAL)
-		_set_amount(cell, units - moved)
-		_set_amount(above, units_above + moved)
+		var moved := units - UNITS_PER_BLOCK
+		if moved > 0.0:
+			_set_amount(cell, UNITS_PER_BLOCK)
+			_set_amount(above, amount(above) + moved)
 
 
-## How much of `total` units shared by two stacked cells the lower one holds
-## at rest: all of it up to a full block, then a block and the compression
-## share of the rest, then half of it plus COMPRESSION / 2 (W-Shade).
-func _bottom_share(total: float) -> float:
-	if total <= UNITS_PER_BLOCK:
-		return total
-	if total < 2 * UNITS_PER_BLOCK + COMPRESSION:
-		return (UNITS_PER_BLOCK * UNITS_PER_BLOCK + total * COMPRESSION) / (UNITS_PER_BLOCK + COMPRESSION)
-	return (total + COMPRESSION) / 2
-
-
-## Sets a cell's units, dropping the cell when it is dry.
+## Sets a cell's water, dropping the cell when it is dry.
+##
+## [param cell]: The cell.
+## [param units]: New amount.
 func _set_amount(cell: Vector3i, units: float) -> void:
 	if units >= MIN_AMOUNT:
 		_amounts[cell] = units
@@ -255,8 +248,10 @@ func _set_amount(cell: Vector3i, units: float) -> void:
 		_amounts.erase(cell)
 
 
-## Pressure in every wet cell: its units plus those of the unbroken run of
-## water cells above it.
+## Computes the pressure of every wet cell: its units plus the water in the
+## unbroken run of wet cells above it.
+##
+## Returns: Cell to pressure in units.
 func _pressures() -> Dictionary:
 	var pressure := {}
 	var cells := _amounts.keys()
@@ -266,24 +261,11 @@ func _pressures() -> Dictionary:
 	return pressure
 
 
-## Number of cells in the unbroken vertical run of wet cells that holds each
-## wet cell.
-func _stack_sizes() -> Dictionary:
-	var above := {}
-	var cells := _amounts.keys()
-	cells.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return a.z > b.z)
-	for cell in cells:
-		above[cell] = 1 + above.get(cell + Vector3i(0, 0, 1), 0)
-	var sizes := {}
-	cells.reverse()
-	for cell in cells:
-		var below: Vector3i = cell - Vector3i(0, 0, 1)
-		sizes[cell] = sizes[below] if sizes.has(below) else above[cell]
-	return sizes
-
-
-## Pressure in one cell: its units plus those of the unbroken run of water
-## cells above it.
+## Pressure of one cell: its units plus the water above it.
+##
+## [param cell]: The cell.
+##
+## Returns: Pressure in units.
 func _column_pressure(cell: Vector3i) -> float:
 	var total := 0.0
 	while _amounts.has(cell):
@@ -292,29 +274,28 @@ func _column_pressure(cell: Vector3i) -> float:
 	return total
 
 
-## Head of a cell: height plus pressure, in units.
-func _head(cell: Vector3i, pressure: Dictionary) -> float:
-	return cell.z * UNITS_PER_BLOCK + pressure.get(cell, 0.0)
-
-
-## A cell's flows for this tick: old flows after friction, plus the push from
-## the head difference shared over the `stack` wet cells of its column,
-## scaled down to what the cell may send.
-func _update_flows(cell: Vector3i, pressure: Dictionary, stack: int) -> PackedFloat32Array:
-	var units: float = _amounts[cell]
-	var old: PackedFloat32Array = _flows.get(cell, PackedFloat32Array([0, 0, 0, 0]))
-	var head := _head(cell, pressure)
+## New flows of a cell: f = (1 - FRICTION_SHARE) * f + PUSH_SHARE * (p - p_n)
+## toward each neighbour, clamped to 0..MAX_FLOW and scaled down to what the
+## cell holds.
+##
+## [param cell]: A wet cell.
+## [param pressure]: From [method _pressures].
+##
+## Returns: Four flows, one per [constant _DIRECTIONS] entry.
+func _update_flows(cell: Vector3i, pressure: Dictionary) -> PackedFloat32Array:
+	var amount_water: float = _amounts[cell]
+	var old_flows: PackedFloat32Array = _flows.get(cell, PackedFloat32Array([0, 0, 0, 0]))
 	var flows := PackedFloat32Array([0, 0, 0, 0])
-	var total := 0.0
+	var total_flow := 0.0
 	for i in _DIRECTIONS.size():
 		var target := cell + _DIRECTIONS[i]
 		if _grid.contains(target) and not holds_water(target):
 			continue
-		var kept := old[i] * (1.0 - FRICTION_SHARE)
-		var new_flow := kept + PUSH_SHARE * (head - _head(target, pressure)) / stack
+		var kept_flow := old_flows[i] * (1.0 - FRICTION_SHARE)
+		var new_flow: float = kept_flow + PUSH_SHARE * (pressure[cell] - pressure.get(target, 0.0))
 		flows[i] = minf(new_flow, MAX_FLOW) if new_flow >= MIN_FLOW else 0.0
-		total += flows[i]
-	if total > units:
+		total_flow += flows[i]
+	if total_flow > amount_water:
 		for i in flows.size():
-			flows[i] = flows[i] * units / total
+			flows[i] = flows[i] * amount_water / total_flow
 	return flows
