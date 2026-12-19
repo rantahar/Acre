@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 # Builds the Acre native extension (src/*.cpp) against godot-cpp.
-# Run from the project root with `pixi run build-native`; add
-# target=template_release for the release library.
+#
+# Run with `pixi run build-native`. The output path is the one listed in
+# acre_native.gdextension.
 env = SConscript("godot-cpp/SConstruct")
-# The conda compiler (pixi) has no plain `ar`/`ranlib`, only gcc-ar/gcc-ranlib.
+# The pixi compiler has only gcc-ar/gcc-ranlib, no plain ar/ranlib.
 for tool, fallback in (("AR", "gcc-ar"), ("RANLIB", "gcc-ranlib")):
     if not env.WhereIs(env.get(tool, tool.lower())) and env.WhereIs(fallback):
         env[tool] = fallback

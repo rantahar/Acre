@@ -2,16 +2,18 @@
 ## steward at work.
 extends Node3D
 
+## Grid size in blocks, z up.
 const MAP_SIZE := Vector3i(64, 64, 16)
 ## Map seed; -1 makes a new random map on every run.
 const MAP_SEED := -1
-## Map kind (TerrainGenerator.Kind); -1 picks one from the seed.
+## Map kind, a TerrainGenerator.Kind value; -1 picks one from the seed.
 const MAP_KIND := -1
 ## Real time per simulation tick, in seconds.
 const TICK_SECONDS := 0.125
 
 var _grid: BlockGrid
 var _water: Water
+## Real time since the last water tick, in seconds.
 var _since_tick := 0.0
 
 @onready var _renderer: BlockRenderer = $BlockRenderer
@@ -19,6 +21,8 @@ var _since_tick := 0.0
 @onready var _camera: OrbitCamera = $Camera3D
 
 
+## Generates the map, draws it, aims the camera, adds the steward and prints
+## the seed.
 func _ready() -> void:
 	var generator := TerrainGenerator.new()
 	generator.size = MAP_SIZE
@@ -33,6 +37,10 @@ func _ready() -> void:
 	_add_steward(Vector2i(centre.x, centre.y))
 
 
+## Runs at most one water tick per frame, every [constant TICK_SECONDS], and
+## redraws the water.
+##
+## [param delta]: Seconds since the last frame.
 func _process(delta: float) -> void:
 	_since_tick += delta
 	if _since_tick >= TICK_SECONDS:
@@ -41,8 +49,9 @@ func _process(delta: float) -> void:
 		_water_renderer.show_water(_water, _grid)
 
 
-## Places a steward on top of the highest block in a column and gives it
-## the first job, building in that column.
+## Places a steward on top of a column with its first job, building there.
+##
+## [param column]: The column.
 func _add_steward(column: Vector2i) -> void:
 	var cell := Vector3i(column.x, column.y, MAP_SIZE.z - 1)
 	while cell.z > 0 and _grid.get_block(cell - Vector3i(0, 0, 1)) == BlockType.EMPTY:

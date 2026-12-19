@@ -1,31 +1,28 @@
-## Steward model: the two-block figure of a steward, a body and a head.
+## Steward model: the figure of a steward, a body and a head.
 ##
-## The body is a rounded block narrower than a map block, so it floats on top
-## of one; the head is a cube a bit narrower than the body, with rounder
-## edges, just above it. The whole figure is a bit taller than a map block.
-## Everything is SCALE times the sizes below. The figure floats a little
-## above the ground and faces +z. The node's origin is the centre of the floor
-## under the figure. A placeholder until the model is designed.
+## A rounded block body hovering above the floor and a rounder cube head above
+## it. The figure faces +z; its origin is the floor centre. Sizes are in block
+## widths, before [constant SCALE]. A placeholder.
 class_name StewardModel
 extends Node3D
 
-## Size of the figure relative to the sizes below.
+## Factor applied to every size of the figure.
 const SCALE := 1.0
-## Body width and depth, in block widths, before SCALE.
+## Body width and depth.
 const BODY_WIDTH := 0.8
-## Body height, in block widths, before SCALE.
 const BODY_HEIGHT := 0.85
-## Edge length of the cube head, before SCALE.
+## Edge length of the cube head.
 const HEAD_SIZE := 0.6
-## Bevels, before SCALE; the head's is larger to make it look rounder.
+## Width of the rounded edges of the body.
 const BODY_BEVEL := 0.12
 const HEAD_BEVEL := 0.18
-## Gap under the body (floating) and between body and head, before SCALE.
+## Gap under the body.
 const HOVER := 0.1
+## Gap between body and head.
 const NECK := 0.05
-## Height of the whole figure above its floor, in world units.
+## Height of the figure, in world units.
 const HEIGHT := SCALE * (HOVER + BODY_HEIGHT + NECK + HEAD_SIZE)
-## Height of the middle of the body above the floor, in world units.
+## Height of the middle of the body, in world units.
 const BODY_MIDDLE := SCALE * (HOVER + BODY_HEIGHT / 2.0)
 ## Distance from the centre to the front of the body, in world units.
 const BODY_FRONT := SCALE * BODY_WIDTH / 2.0
@@ -33,6 +30,7 @@ const BODY_COLOR := Color(0.93, 0.87, 0.72)
 const HEAD_COLOR := Color(0.97, 0.94, 0.85)
 
 
+## Builds the body and head and adds them as children.
 func _ready() -> void:
 	var body_size := Vector3(BODY_WIDTH, BODY_HEIGHT, BODY_WIDTH) * SCALE
 	var body := _part(RoundedBlock.build(body_size, BODY_BEVEL * SCALE), BODY_COLOR)
@@ -44,7 +42,12 @@ func _ready() -> void:
 	add_child(head)
 
 
-## A mesh instance drawing `mesh` in a plain material of `color`.
+## A mesh instance with a plain material set on the mesh, so the mesh should not be shared.
+##
+## [param mesh]: The mesh.
+## [param color]: Albedo colour.
+##
+## Returns: The new mesh instance.
 func _part(mesh: ArrayMesh, color: Color) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

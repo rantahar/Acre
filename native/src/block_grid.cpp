@@ -1,5 +1,7 @@
-// Block grid: the world as a 3D array of cells, with standable flags kept
-// current on every change.
+// Block grid: implementation of the BlockGrid class.
+//
+// Holds the world as a 3D array of cells, with standable flags kept current
+// on every change.
 #include "block_grid.h"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -9,7 +11,7 @@
 
 using namespace godot;
 
-// Side neighbour offsets (x, y).
+// Side neighbour offsets (x, y): the four cells next to a cell on its level.
 static const int SIDES[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 
 void BlockGrid::_bind_methods() {
@@ -81,8 +83,6 @@ void BlockGrid::fill_box(Vector3i start, Vector3i end, int type) {
 	update_standable(lo, hi);
 }
 
-// Recomputes the flags that blocks in the box lo..hi (exclusive) affect: the
-// same columns, from clearance - 1 below the box to one above it.
 void BlockGrid::update_standable(Vector3i lo, Vector3i hi) {
 	int z_lo = std::max(0, lo.z - clearance + 1);
 	int z_hi = std::min(size.z, hi.z + 1);
@@ -139,8 +139,6 @@ TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) 
 	return found;
 }
 
-// Whether a steward fits through the step between two standable cells: the
-// lower one needs head room for the height of the higher one.
 bool BlockGrid::has_head_room(Vector3i a, Vector3i b) const {
 	Vector3i low = a.z <= b.z ? a : b;
 	int rise = std::abs(b.z - a.z);
@@ -166,13 +164,22 @@ Dictionary BlockGrid::find_path(Vector3i from, const Array &targets) const {
 			is_target[index(t.x, t.y, t.z)] = 1;
 		}
 	}
+	// Converts an index in `cells` to a cell position.
+	//
+	// [param i]: Index in `cells`.
+	//
+	// Returns: the cell position.
 	auto cell_of = [&](int64_t i) {
 		return Vector3i(int(i % size.x), int((i / size.x) % size.y), int(i / (int64_t(size.x) * size.y)));
 	};
-	std::vector<int32_t> cost(n, -1);
-	std::vector<int32_t> came_from(n, -1);
+	std::vector<int32_t> cost(n, -1);  // path length, -1 if not reached
+	std::vector<int32_t> came_from(n, -1);  // previous cell, -1 for `from`
 	std::vector<char> closed(n, 0);
 	std::vector<std::vector<int32_t>> buckets;  // path length -> cells
+	// Adds a cell to the bucket of a path length, growing the buckets if needed.
+	//
+	// [param i]: Index of the cell in `cells`.
+	// [param f]: Path length of the cell, which picks the bucket.
 	auto push = [&](int64_t i, int f) {
 		if (size_t(f) >= buckets.size()) {
 			buckets.resize(f + 1);
@@ -182,6 +189,7 @@ Dictionary BlockGrid::find_path(Vector3i from, const Array &targets) const {
 	int64_t start = index(from.x, from.y, from.z);
 	cost[start] = 0;
 	push(start, 0);
+	// buckets grows during the loop: index it afresh on every pass.
 	for (size_t f = 0; f < buckets.size(); f++) {
 		while (!buckets[f].empty()) {
 			int64_t i = buckets[f].back();

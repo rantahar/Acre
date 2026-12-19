@@ -1,15 +1,20 @@
 ## Grid consistency check: the drawn blocks always match the grid.
 ##
-## Runs a steward's first job on a generated map with water flowing. After
-## every block change it checks that the BlockRenderer draws exactly the
-## grid's blocks, and that blocks are only moved: the grid's blocks plus the
-## one the steward carries add up to the starting count of every type. Exits
-## with code 1 on the first mismatch.
-##   godot --headless --path . --script res://tests/check_grid_consistency.gd
+## Runs a steward doing its first job on a generated map with water flowing.
+## After every block change, checks that the renderer draws exactly the grid's
+## blocks and that the block counts, with the carried block, stay the same.
+## Succeeds when the job is done; exits with code 1 on a mismatch or if the
+## job is not done within [constant MAX_SECONDS].
+##
+## Run with:
+## godot --headless --path . --script res://tests/check_grid_consistency.gd
 extends SceneTree
 
+## Seed of the generated map.
 const MAP_SEED := 11
+## Simulated seconds per frame.
 const STEP_SECONDS := 0.125
+## Simulated seconds after which an unfinished job fails the check.
 const MAX_SECONDS := 300.0
 
 var _grid: BlockGrid
@@ -17,13 +22,18 @@ var _water: Water
 var _renderer: BlockRenderer
 var _steward: Steward
 var _job: FirstJob
+## Blocks of each type at the start.
 var _start_counts: Dictionary
+## Number of block changes seen.
 var _changes := 0
+## Whether a block change waits to be checked.
 var _pending := false
+## Simulated seconds so far.
 var _seconds := 0.0
 var _failed := false
 
 
+## Sets up the map, water, renderer and a steward with its job.
 func _init() -> void:
 	var generator := TerrainGenerator.new()
 	generator.map_seed = MAP_SEED
@@ -33,6 +43,7 @@ func _init() -> void:
 	_renderer = BlockRenderer.new()
 	root.add_child(_renderer)
 	_renderer.show_grid(_grid)
+	# The steward starts on the ground in the middle column.
 	var column := Vector2i(_grid.size.x / 2, _grid.size.y / 2)
 	var start := Vector3i(column.x, column.y, _grid.size.z - 1)
 	while start.z > 0 and _grid.get_block(start - Vector3i(0, 0, 1)) == BlockType.EMPTY:
@@ -44,14 +55,19 @@ func _init() -> void:
 	_start_counts = _counts()
 
 
+## Redraws the grid and marks the change for checking in the next frame.
 func _on_blocks_changed() -> void:
 	_renderer.show_grid(_grid)
 	_changes += 1
 	_pending = true
 
 
-## Steps the simulation once per frame; the check runs a frame after a
-## change, once the replaced meshes are freed.
+## Steps the steward and the water by [constant STEP_SECONDS]. A change is
+## checked in the frame after it, once the replaced meshes are freed.
+##
+## [param _delta]: Unused.
+##
+## Returns: True, ending the run, after a failure or when the job is done.
 func _process(_delta: float) -> bool:
 	if _failed:
 		return true
@@ -70,6 +86,8 @@ func _process(_delta: float) -> bool:
 	return false
 
 
+## Checks that the drawn blocks equal the grid's, and the block counts with a
+## carried block equal the starting counts.
 func _check() -> void:
 	var drawn := _renderer.drawn_blocks()
 	var blocks := 0
@@ -86,13 +104,16 @@ func _check() -> void:
 	if drawn.size() != blocks:
 		_fail("%d blocks drawn, %d in the grid" % [drawn.size(), blocks])
 	var counts := _counts()
+	# BLUE in the hands is carried water, not a block.
 	if _steward.carrying != BlockType.EMPTY and _steward.carrying != BlockType.BLUE:
 		counts[_steward.carrying] = counts.get(_steward.carrying, 0) + 1
 	if counts != _start_counts:
 		_fail("block counts changed: %s, at start %s" % [counts, _start_counts])
 
 
-## Number of blocks of each type in the grid.
+## Counts the grid's blocks by type.
+##
+## Returns: Type to count of the grid's blocks.
 func _counts() -> Dictionary:
 	var counts := {}
 	for z in _grid.size.z:
@@ -104,6 +125,9 @@ func _counts() -> Dictionary:
 	return counts
 
 
+## Prints the first failure and quits with code 1.
+##
+## [param message]: What went wrong.
 func _fail(message: String) -> void:
 	if not _failed:
 		printerr("FAIL: " + message)

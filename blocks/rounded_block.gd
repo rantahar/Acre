@@ -1,38 +1,20 @@
 ## Rounded block mesh: a chamfered box that is shaded to look rounded.
 ##
-## The mesh has 26 polygons: 6 flat faces, 12 bevel strips along the edges
-## and 8 corner triangles, 44 triangles in all. Every vertex carries the
-## normal of the face it belongs to, so the light blends smoothly across each
-## bevel from one face to the next (smooth shading). That makes the edges and
-## corners look round without the geometry being round.
-##
-## Geometry: the box spans -half..half on each axis. Each flat face is that
-## face shrunk by `bevel` on its four sides, so it lies on the plane
-## x = ±half.x (say) and covers -inner..inner in the other two axes, with
-## inner = half - bevel. The mesh has only these 24 face-corner vertices: the
-## bevel strips and corner triangles reuse them and add no new positions.
-## Every vertex position therefore has `half` in one component (the face's
-## axis) and `inner` in the other two.
-##
-## Helper parameters used throughout:
-##   half: Half the box size; the face planes sit at ±half.
-##   inner: half - bevel; the half-extent of each flat face in its own plane.
-##   axis: 0, 1 or 2 for x, y, z: the axis a face is perpendicular to.
-##   side: -1 or 1, which of the two faces on `axis` (e.g. axis 1, side 1 is
-##     the top). Three axes times two sides give the six faces.
-##   signs: A Vector3i of -1/1 per axis picking one of the box's 8 corners.
+## The box spans -half..half on each axis. Each flat face lies on a plane
+## at ±half and covers -inner..inner in the other two axes, with
+## inner = half - bevel. Bevel strips along the edges and triangles at the
+## corners join the faces. Each vertex has its face's normal, so the bevels
+## shade smoothly.
 class_name RoundedBlock
 extends RefCounted
 
 
 ## Builds a block mesh centred on the origin.
 ##
-## Args:
-##   size: Edge lengths along x, y and z (Godot axes, y up).
-##   bevel: Width of the edge bevel, less than half the shortest edge.
+## [param size]: Edge lengths along x, y and z, y up.
+## [param bevel]: Bevel width, less than half the shortest edge.
 ##
-## Returns:
-##   An ArrayMesh with one surface.
+## Returns: The mesh.
 static func build(size: Vector3 = Vector3.ONE, bevel: float = 0.12) -> ArrayMesh:
 	var half := size / 2.0
 	var inner := half - Vector3.ONE * bevel
@@ -53,14 +35,13 @@ static func build(size: Vector3 = Vector3.ONE, bevel: float = 0.12) -> ArrayMesh
 	return st.commit()
 
 
-## Adds the flat face on `axis` at `side`: a quad over its four corners.
+## Adds a flat face.
 ##
-## Args:
-##   st: SurfaceTool to add the triangles to.
-##   half: Half the box size.
-##   inner: Half-extent of the flat faces (half - bevel).
-##   axis: Axis the face is perpendicular to.
-##   side: -1 or 1, which face on `axis`.
+## [param st]: Surface tool.
+## [param half]: Half the box size.
+## [param inner]: Half the flat face size, half - bevel.
+## [param axis]: Axis the face is perpendicular to, 0 to 2.
+## [param side]: -1 or 1, which face on [param axis].
 static func _add_face(st: SurfaceTool, half: Vector3, inner: Vector3, axis: int, side: int) -> void:
 	var u := (axis + 1) % 3
 	var v := (axis + 2) % 3
@@ -76,21 +57,15 @@ static func _add_face(st: SurfaceTool, half: Vector3, inner: Vector3, axis: int,
 	_add_quad(st, quad)
 
 
-## Adds the bevel strip between the face on `a` at `side_a` and the face on
-## `b` at `side_b`.
+## Adds the bevel strip between two flat faces on different axes.
 ##
-## The strip runs along the third axis `c` and joins the facing edges of the
-## two flat faces: two vertices from face a and two from face b, each pair at
-## both ends (-1, 1) of `c`.
-##
-## Args:
-##   st: SurfaceTool to add the triangles to.
-##   half: Half the box size.
-##   inner: Half-extent of the flat faces (half - bevel).
-##   a: Axis of the first face.
-##   side_a: -1 or 1, which face on `a`.
-##   b: Axis of the second face, different from `a`.
-##   side_b: -1 or 1, which face on `b`.
+## [param st]: Surface tool.
+## [param half]: Half the box size.
+## [param inner]: Half the flat face size, half - bevel.
+## [param a]: Axis of the first face.
+## [param side_a]: Side of the first face, -1 or 1.
+## [param b]: Axis of the second face.
+## [param side_b]: Side of the second face, -1 or 1.
 static func _add_edge(
 	st: SurfaceTool, half: Vector3, inner: Vector3, a: int, side_a: int, b: int, side_b: int
 ) -> void:
@@ -100,8 +75,6 @@ static func _add_edge(
 	var normal_b := Vector3.ZERO
 	normal_b[b] = side_b
 	var quad := []
-	# Along face a's edge one way, then back along face b's edge, so the
-	# corners go around the strip as _add_quad needs.
 	for end in [-1, 1]:
 		var position := Vector3.ZERO
 		position[a] = side_a * half[a]
@@ -117,20 +90,15 @@ static func _add_edge(
 	_add_quad(st, quad)
 
 
-## Adds the corner triangle joining the three faces that meet at `signs`.
+## Adds the triangle joining the three faces at a box corner.
 ##
-## Its vertices are the corner of each of the three flat faces nearest to the
-## box corner `signs`.
-##
-## Args:
-##   st: SurfaceTool to add the triangles to.
-##   half: Half the box size.
-##   inner: Half-extent of the flat faces (half - bevel).
-##   signs: Box corner as -1/1 per axis.
+## [param st]: Surface tool.
+## [param half]: Half the box size.
+## [param inner]: Half the flat face size, half - bevel.
+## [param signs]: The box corner, -1 or 1 per axis.
 static func _add_corner(st: SurfaceTool, half: Vector3, inner: Vector3, signs: Vector3i) -> void:
 	var triangle := []
 	for axis in 3:
-		# The corner of the flat face on `axis` nearest to the box corner.
 		var position := Vector3(signs) * inner
 		position[axis] = signs[axis] * half[axis]
 		var normal := Vector3.ZERO
@@ -139,15 +107,21 @@ static func _add_corner(st: SurfaceTool, half: Vector3, inner: Vector3, signs: V
 	_add_triangle(st, triangle[0], triangle[1], triangle[2])
 
 
-## Adds a quad given as four [position, normal] vertices in order around it.
+## Adds a quad as two triangles.
+##
+## [param st]: Surface tool.
+## [param quad]: Four [position, normal] vertices in order around the quad.
 static func _add_quad(st: SurfaceTool, quad: Array) -> void:
 	_add_triangle(st, quad[0], quad[1], quad[2])
 	_add_triangle(st, quad[0], quad[2], quad[3])
 
 
-## Adds a triangle of [position, normal] vertices, wound clockwise as seen
-## from outside (Godot's front-face order). The box is centred on the origin,
-## so the triangle's centre points outward.
+## Adds a triangle wound clockwise as seen from outside the box.
+##
+## [param st]: Surface tool.
+## [param a]: First vertex, [position, normal].
+## [param b]: Second vertex, [position, normal].
+## [param c]: Third vertex, [position, normal].
 static func _add_triangle(st: SurfaceTool, a: Array, b: Array, c: Array) -> void:
 	var outward: Vector3 = a[0] + b[0] + c[0]
 	var order := [a, b, c]

@@ -1,17 +1,10 @@
 ## Steward: a figure that walks the map and carries blocks and water.
 ##
-## A steward has no collisions; it stands in one grid cell and glides from
-## cell to cell at SPEED cells per second, facing where it goes. Its node
-## position is the floor centre of the cell it is in or passing through.
-##
-## Work is given as errands: walk to where one of some target cells is in
-## reach (see BlockGrid.find_path), then act on the target. The steward
-## thinks (searches the path) on a worker thread, so the game goes on
-## meanwhile; it starts walking once the path is found. When the next cell of
-## the path can no longer be stood in, or the target no longer matches on
-## arrival, the errand is dropped. With a job
-## set, an idle steward asks it for the next errand every RETRY_SECONDS.
-## Actions take no time yet.
+## A steward stands in one grid cell and glides from cell to cell at
+## [constant SPEED] cells per second. Work is given as errands
+## ([method run_errand]): search a path in a worker thread to a cell from which
+## a target cell is in reach, walk it, then act on the target if it still
+## matches. With a [member job] set, an idle steward asks it for errands.
 class_name Steward
 extends Node3D
 
@@ -26,31 +19,43 @@ const CARRIED_SCALE := 0.6
 const WATER_LOAD := 10.0
 ## Seconds between asks for work while idle.
 const RETRY_SECONDS := 1.0
-## Empty cells the steward needs above its floor.
+## Empty cells the steward needs, counted up from the cell it stands in.
 const CLEARANCE := ceili(StewardModel.HEIGHT / BlockType.BLOCK_HEIGHT)
 
 ## The cell the steward stands in, or last left while walking.
 var cell: Vector3i
-## Block type carried (BlockType.BLUE for water), EMPTY when hands are free.
+## Block type carried (BlockType.BLUE for water), BlockType.EMPTY when hands are free.
 var carrying := BlockType.EMPTY
-## Water units carried while `carrying` is BlockType.BLUE.
+## Water units carried.
 var carried_water := 0.0
 ## Gives errands when idle: any object with next(steward: Steward) -> void.
 var job: Object
 
 var _grid: BlockGrid
 var _water: Water
+## Cells still to walk to, next one first. Empty when idle.
 var _path: Array[Vector3i] = []
+## Target of the current errand.
 var _target: Vector3i
+## The current errand's test, Callable(Vector3i) -> bool.
 var _is_target: Callable
+## The current errand's action, Callable(Vector3i); valid while on an errand.
 var _action: Callable
+## The block shown in the steward's hands, or null.
 var _carried: MeshInstance3D
+## Seconds until an idle steward next asks [member job] for an errand.
 var _until_retry := 0.0
-var _thinking := -1  # WorkerThreadPool task id while searching, else -1
-var _found := {}  # the search result, written by the thinking task
+## [WorkerThreadPool] task id while searching a path, else -1.
+var _thinking := -1
+## The search result from [method BlockGrid.find_path].
+var _found := {}
 
 
-## A steward standing in `start`. The grid's clearance must be CLEARANCE.
+## Creates a steward standing in a cell. The grid's clearance must be [constant CLEARANCE].
+##
+## [param grid]: The block grid.
+## [param water]: The water.
+## [param start]: The starting cell.
 func _init(grid: BlockGrid, water: Water, start: Vector3i) -> void:
 	_grid = grid
 	_water = water
@@ -59,22 +64,23 @@ func _init(grid: BlockGrid, water: Water, start: Vector3i) -> void:
 	add_child(StewardModel.new())
 
 
-## Godot position of the floor centre of a grid cell.
+## Floor centre of a cell: the centre of its bottom face.
+##
+## [param grid_cell]: The cell.
+##
+## Returns: The floor centre in Godot coordinates.
 static func floor_of(grid_cell: Vector3i) -> Vector3:
 	return BlockRenderer.to_world(grid_cell) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 
 
-## Starts an errand: think of a path to where one of `targets` is in reach,
-## walk it, then call `action` with that target if it still matches.
+## Starts an errand: find a path to where a target is in reach, walk it, then
+## call the action on that target if it still matches. Call only while idle.
 ##
-## Args:
-##   targets: Cells to reach (Array of Vector3i); the nearest is chosen.
-##   is_target: Callable(Vector3i) -> bool, checked again on arrival.
-##   action: Callable(Vector3i), one of the actions below or a wrapper.
+## [param targets]: Cells to reach; the nearest by walking distance is chosen.
+## [param is_target]: Callable(Vector3i) -> bool, checked again on arrival.
+## [param action]: Callable(Vector3i), such as [method pick_up] or [method pour].
 ##
-## Returns:
-##   False, leaving the steward idle, when there are no targets. When no
-##   path is found, the steward becomes idle after thinking.
+## Returns: False when there are no targets.
 func run_errand(targets: Array, is_target: Callable, action: Callable) -> bool:
 	if targets.is_empty():
 		return false
@@ -84,19 +90,25 @@ func run_errand(targets: Array, is_target: Callable, action: Callable) -> bool:
 	return true
 
 
-## Whether the steward is on an errand, thinking or walking.
+## Whether the steward is on an errand.
+##
+## Returns: True while thinking or walking an errand.
 func is_busy() -> bool:
 	return _action.is_valid()
 
 
-## Takes the solid block in `target` into its hands.
+## Takes a solid block into its hands.
+##
+## [param target]: The cell holding the block.
 func pick_up(target: Vector3i) -> void:
 	_hold(_grid.get_block(target))
 	_grid.set_block(target, BlockType.EMPTY)
 	blocks_changed.emit()
 
 
-## Puts the carried block into `target`; water there is lost.
+## Puts the carried block into a cell; water there is lost.
+##
+## [param target]: The cell to place into.
 func place(target: Vector3i) -> void:
 	_water.take(target, _water.amount(target))
 	_grid.set_block(target, carrying)
@@ -104,19 +116,27 @@ func place(target: Vector3i) -> void:
 	blocks_changed.emit()
 
 
-## Takes up to WATER_LOAD units of water from `target`.
+## Takes up to [constant WATER_LOAD] units of water from a cell.
+##
+## [param target]: The cell to take water from.
 func take_water(target: Vector3i) -> void:
 	carried_water = _water.take(target, WATER_LOAD)
 	_hold(BlockType.BLUE)
 
 
-## Pours the carried water into `target`.
+## Pours the carried water into a cell.
+##
+## [param target]: The cell to pour into.
 func pour(target: Vector3i) -> void:
 	_water.add(target, carried_water)
 	carried_water = 0.0
 	_hold(BlockType.EMPTY)
 
 
+## Collects a finished path search and walks the errand, or while idle asks
+## [member job] for work.
+##
+## [param delta]: Seconds since the last frame.
 func _process(delta: float) -> void:
 	if _thinking >= 0:
 		if not WorkerThreadPool.is_task_completed(_thinking):
@@ -131,7 +151,10 @@ func _process(delta: float) -> void:
 			job.next(self)
 
 
-## Moves `travel` cells along the path; acts on arrival.
+## Moves along the path and acts on arrival. Drops the errand if the next cell
+## can no longer be stood in.
+##
+## [param travel]: Cells to move.
 func _walk(travel: float) -> void:
 	while travel > 0.0 and not _path.is_empty():
 		if not _grid.can_stand(_path[0]):
@@ -147,6 +170,7 @@ func _walk(travel: float) -> void:
 		cell = _path.pop_front()
 		travel -= gap
 	if _path.is_empty():
+		# End the errand before acting, so the action may start the next one.
 		var action := _action
 		var target := _target
 		var matches: bool = _is_target.call(target)
@@ -156,12 +180,15 @@ func _walk(travel: float) -> void:
 			action.call(target)
 
 
-## Runs on a worker thread: finds the path for the current errand.
+## Finds the path for the current errand into [member _found]. Runs on a worker thread.
+##
+## [param from]: Start cell.
+## [param targets]: Target cells.
 func _think(from: Vector3i, targets: Array) -> void:
 	_found = _grid.find_path(from, targets)
 
 
-## Takes the thinking task's result; drops the errand if no path was found.
+## Takes the search result; drops the errand if no path was found.
 func _finish_thinking() -> void:
 	WorkerThreadPool.wait_for_task_completion(_thinking)
 	_thinking = -1
@@ -169,16 +196,21 @@ func _finish_thinking() -> void:
 		_end_errand()
 		return
 	_path.assign(_found["path"])
+	# The path starts with the cell the steward stands in.
 	_path.pop_front()
 	_target = _found["target"]
 	_found = {}
 
 
+## Waits for a running path search before the steward is freed.
+##
+## [param what]: The notification.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _thinking >= 0:
 		WorkerThreadPool.wait_for_task_completion(_thinking)
 
 
+## Drops the current errand, leaving the steward idle.
 func _end_errand() -> void:
 	_path.clear()
 	_action = Callable()
@@ -186,13 +218,17 @@ func _end_errand() -> void:
 
 
 ## Turns to face a point, around the vertical axis only.
+##
+## [param point]: The point, in Godot coordinates.
 func _face(point: Vector3) -> void:
 	var direction := point - position
 	if Vector2(direction.x, direction.z).length() > 0.01:
 		rotation.y = atan2(direction.x, direction.z)
 
 
-## Shows a small block of `type` in front of the body, or none for EMPTY.
+## Sets [member carrying] and shows a small block of that type in the hands.
+##
+## [param type]: The block type; BlockType.EMPTY shows none.
 func _hold(type: int) -> void:
 	carrying = type
 	if _carried != null:

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Downloads godot-cpp, the C++ bindings for GDExtension, into native/godot-cpp.
-# An extension built against an older Godot API keeps working in newer Godot,
-# so the latest godot-cpp release works with our Godot 4.8.
+#
+# Replaces any existing copy with release tag REF. compatibility_minimum in
+# acre_native.gdextension must not be older than REF's Godot version.
 set -euo pipefail
 REF=godot-4.5-stable
 cd "$(dirname "$0")"

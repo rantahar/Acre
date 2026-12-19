@@ -1,0 +1,191 @@
+## Water check: small scenes where the water's end state is known.
+##
+## Checks that water is conserved and levels out in a closed box, falls one
+## cell per tick, fills a closed box from a source to SOURCE_MAX_PRESSURE,
+## flows steadily in an open channel without overtopping, and stays in the
+## river bed on generated maps. Exits with code 1 if any check fails.
+##   godot --headless --path . --script res://tests/check_water.gd
+extends SceneTree
+
+## Generated map seeds for the river check.
+const RIVER_SEEDS: Array[int] = [1, 3]
+
+var _failures := 0
+
+
+## Runs every check and quits with the exit code.
+func _init() -> void:
+	_check_settle()
+	_check_fall()
+	_check_source_box()
+	_check_channel()
+	for map_seed in RIVER_SEEDS:
+		_check_river(map_seed)
+	print("water: %s" % ("all checks passed" if _failures == 0 else "%d checks failed" % _failures))
+	quit(1 if _failures > 0 else 0)
+
+
+## Prints the result of a check and counts a failure.
+##
+## [param ok]: Whether the check passed.
+## [param what]: What was checked.
+func _expect(ok: bool, what: String) -> void:
+	print("%s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		_failures += 1
+
+
+## A solid grid with a box hollowed out.
+##
+## [param size]: Grid size.
+## [param low]: Lowest corner of the hollow box.
+## [param high]: Highest corner of the hollow box, exclusive.
+##
+## Returns: The new grid.
+func _hollow(size: Vector3i, low: Vector3i, high: Vector3i) -> BlockGrid:
+	var grid := BlockGrid.create(size)
+	grid.fill_box(Vector3i.ZERO, size, BlockType.GRAY)
+	grid.fill_box(low, high, BlockType.EMPTY)
+	return grid
+
+
+## Units of water in all cells.
+##
+## [param water]: The water.
+##
+## Returns: Total units.
+func _total(water: Water) -> float:
+	var total := 0.0
+	for cell in water.wet_cells():
+		total += water.amount(cell)
+	return total
+
+
+## Water in a column from z = 1 up to below a height.
+##
+## [param water]: The water.
+## [param x]: Column x.
+## [param y]: Column y.
+## [param height]: The z the count stops below.
+##
+## Returns: Water in blocks.
+func _depth(water: Water, x: int, y: int, height: int) -> float:
+	var units := 0.0
+	for z in range(1, height):
+		units += water.amount(Vector3i(x, y, z))
+	return units / Water.UNITS_PER_BLOCK
+
+
+## 10 blocks of water in a corner of a closed 5 x 5 box settle to a nearly
+## still, even layer of 0.4 blocks, with no water lost. A tiny flow may remain.
+func _check_settle() -> void:
+	var water := Water.new(_hollow(Vector3i(7, 7, 6), Vector3i(1, 1, 1), Vector3i(6, 6, 6)))
+	water.add(Vector3i(1, 1, 1), 10 * Water.UNITS_PER_BLOCK)
+	for t in 500:
+		water.tick()
+	var before := {}
+	for cell in water.wet_cells():
+		before[cell] = water.amount(cell)
+	water.tick()
+	var changed := 0
+	for cell in before:
+		if absf(water.amount(cell) - before[cell]) > 1.0:
+			changed += 1
+	var spread := 0.0
+	for x in range(1, 6):
+		for y in range(1, 6):
+			spread = maxf(spread, absf(water.amount(Vector3i(x, y, 1)) - 40.0))
+	_expect(absf(_total(water) - 1000.0) < 0.01, "settle: water conserved (%.2f of 1000 units)" % _total(water))
+	_expect(spread < 0.5, "settle: floor level within 0.5 units of 40 (off by %.2f)" % spread)
+	_expect(changed == 0, "settle: nearly still after 500 ticks (%d cells changing by over 1 unit)" % changed)
+
+
+## A block of water 9 cells above the floor of a shaft drops one cell per tick
+## and lands whole.
+func _check_fall() -> void:
+	var water := Water.new(_hollow(Vector3i(3, 3, 12), Vector3i(1, 1, 1), Vector3i(2, 2, 12)))
+	var start := 10
+	water.add(Vector3i(1, 1, start), Water.UNITS_PER_BLOCK)
+	var ok := true
+	for t in range(1, 12):
+		water.tick()
+		var lowest := start
+		for cell in water.wet_cells():
+			lowest = mini(lowest, cell.z)
+		if lowest != maxi(1, start - t):
+			ok = false
+			print("      tick %d: lowest water at z = %d, expected %d" % [t, lowest, maxi(1, start - t)])
+	_expect(ok, "fall: water drops one cell per tick")
+	_expect(absf(water.amount(Vector3i(1, 1, 1)) - Water.UNITS_PER_BLOCK) < 0.01,
+		"fall: the whole block lands (%.2f units on the floor)" % water.amount(Vector3i(1, 1, 1)))
+
+
+## A source in a closed 5 x 5 box fills it to SOURCE_MAX_PRESSURE (4 blocks)
+## with a flat surface.
+func _check_source_box() -> void:
+	var grid := _hollow(Vector3i(7, 7, 10), Vector3i(1, 1, 1), Vector3i(6, 6, 9))
+	grid.set_block(Vector3i(1, 1, 1), BlockType.SOURCE)
+	var water := Water.new(grid)
+	for t in 2000:
+		water.tick()
+	var expected := 25 * Water.SOURCE_MAX_PRESSURE / Water.UNITS_PER_BLOCK
+	var blocks := _total(water) / Water.UNITS_PER_BLOCK
+	var lowest := INF
+	var highest := 0.0
+	for x in range(1, 6):
+		for y in range(1, 6):
+			lowest = minf(lowest, _depth(water, x, y, 9))
+			highest = maxf(highest, _depth(water, x, y, 9))
+	_expect(absf(blocks - expected) < 0.05 * expected, "source box: filled to %.1f of %.0f blocks" % [blocks, expected])
+	_expect(highest - lowest < 0.5, "source box: column depths %.2f to %.2f blocks" % [lowest, highest])
+
+
+## A source at the closed end of a channel (3 wide, banks 2 high, open to the
+## map edge) reaches a steady flow with no water over the banks.
+func _check_channel() -> void:
+	var grid := BlockGrid.create(Vector3i(40, 5, 6))
+	grid.fill_box(Vector3i(0, 0, 0), Vector3i(40, 5, 1), BlockType.GRAY)
+	grid.fill_box(Vector3i(0, 0, 1), Vector3i(40, 1, 3), BlockType.GRAY)
+	grid.fill_box(Vector3i(0, 4, 1), Vector3i(40, 5, 3), BlockType.GRAY)
+	grid.fill_box(Vector3i(0, 1, 1), Vector3i(1, 4, 3), BlockType.GRAY)
+	grid.set_block(Vector3i(1, 2, 1), BlockType.SOURCE)
+	var water := Water.new(grid)
+	for t in 1200:
+		water.tick()
+	var held_before := _total(water)
+	for t in 400:
+		water.tick()
+	var over_banks := 0.0
+	for cell in water.wet_cells():
+		if cell.z >= 3:
+			over_banks += water.amount(cell)
+	var change := (_total(water) - held_before) / Water.UNITS_PER_BLOCK
+	_expect(absf(change) < 0.5, "channel: steady (held water changed %+.2f blocks in 400 ticks)" % change)
+	_expect(over_banks < 0.1 * Water.UNITS_PER_BLOCK, "channel: %.2f blocks above the banks" % (over_banks / Water.UNITS_PER_BLOCK))
+
+
+## On a generated map the river's water stays in the bed and leaves the map
+## only where the bed meets the edge.
+##
+## [param map_seed]: Map seed.
+func _check_river(map_seed: int) -> void:
+	var generator := TerrainGenerator.new()
+	generator.map_seed = map_seed
+	var grid := generator.generate()
+	var water := Water.new(grid)
+	var bed := {}
+	for column in generator.river_bed:
+		bed[column] = true
+	for t in 2400:
+		water.tick()
+	var outside := 0
+	var off_bed_edge := 0
+	for cell in water.wet_cells():
+		var column := Vector2i(cell.x, cell.y)
+		if water.amount(cell) >= Water.VISIBLE_AMOUNT and not bed.has(column):
+			outside += 1
+		var on_edge: bool = cell.x == 0 or cell.y == 0 or cell.x == grid.size.x - 1 or cell.y == grid.size.y - 1
+		if on_edge and not bed.has(column):
+			off_bed_edge += 1
+	_expect(outside == 0, "river seed %d: %d visible water cells outside the bed" % [map_seed, outside])
+	_expect(off_bed_edge == 0, "river seed %d: %d wet edge cells outside the bed" % [map_seed, off_bed_edge])

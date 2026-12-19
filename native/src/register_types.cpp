@@ -1,5 +1,7 @@
-// Registration of the Acre native classes with Godot; the library's entry
-// point acre_native_init is named in acre_native.gdextension.
+// Registration of the Acre native classes with Godot.
+//
+// acre_native_init is the entry point named in acre_native.gdextension.
+// This file defines it and the hooks declared in the header.
 #include "register_types.h"
 
 #include <gdextension_interface.h>
@@ -20,6 +22,14 @@ void initialize_acre_native(ModuleInitializationLevel p_level) {
 void uninitialize_acre_native(ModuleInitializationLevel p_level) {
 }
 
+// Extension entry point, called by Godot on load. Registers the initialize
+// and terminate hooks and the minimum initialization level.
+//
+// [param p_get_proc_address]: Godot's function for looking up interface functions.
+// [param p_library]: Handle of this extension library.
+// [param r_initialization]: Filled in with the initialization callbacks.
+//
+// Returns: true if the binding was initialized.
 extern "C" {
 GDExtensionBool GDE_EXPORT acre_native_init(
 		GDExtensionInterfaceGetProcAddress p_get_proc_address,

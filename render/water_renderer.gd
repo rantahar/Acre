@@ -1,14 +1,19 @@
-## Water renderer: draws a water block in every cell holding at least
-## Water.VISIBLE_AMOUNT units (one unit).
+## Water renderer: draws a full water block in every visible water cell.
 ##
-## Source cells are skipped, since the source block is drawn there.
+## A cell is visible with at least [constant Water.VISIBLE_AMOUNT] units.
+## Source cells are skipped. One MultiMesh is kept and reused; its buffer only
+## grows.
 class_name WaterRenderer
 extends Node3D
 
+## The layer drawing all water cells, created on the first redraw.
 var _layer: MultiMeshInstance3D
 
 
 ## Redraws from the current water amounts.
+##
+## [param water]: The water.
+## [param grid]: The block grid, to skip source cells.
 func show_water(water: Water, grid: BlockGrid) -> void:
 	if _layer == null:
 		var multimesh := MultiMesh.new()

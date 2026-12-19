@@ -1,12 +1,19 @@
 ## Terrain shapes: smooth height functions for the kinds of map.
 ##
-## Each function returns a Callable taking a column position (Vector2) and
-## returning the rock height there as a float.
+## Each function returns a Callable from a column position (Vector2) to the
+## rock height there. Random choices are drawn when the shape is made.
 class_name TerrainShapes
 extends RefCounted
 
 
-## Plane rising by `rise` across the map in a random direction.
+## Plane rising across the map in a random direction.
+##
+## [param size]: Map size in columns.
+## [param base]: Height at the lowest corner.
+## [param rise]: Rise from the lowest to the highest corner.
+## [param rng]: Random source.
+##
+## Returns: The height function.
 static func slope(size: Vector2, base: float, rise: float, rng: RandomNumberGenerator) -> Callable:
 	var direction := Vector2.from_angle(rng.randf() * TAU)
 	var centre := size / 2.0
@@ -15,14 +22,16 @@ static func slope(size: Vector2, base: float, rise: float, rng: RandomNumberGene
 		return base + rise * (0.5 + (point - centre).dot(direction) / span)
 
 
-## Ground rising steeply toward a mountain range along a random edge.
+## Ground rising toward a random edge as base + height * t * t, with t going
+## from 1 at the edge to 0 at [param reach] of the way across.
 ##
-## Args:
-##   size: Map size in columns.
-##   base: Height away from the mountains.
-##   height: Extra height at the mountain edge.
-##   reach: Fraction of the map the mountain slope reaches across.
-##   rng: Random source.
+## [param size]: Map size in columns.
+## [param base]: Height of the flat ground.
+## [param height]: Rise at the edge.
+## [param reach]: How far across the slope reaches, as a fraction of the map.
+## [param rng]: Random source.
+##
+## Returns: The height function.
 static func hillside(
 	size: Vector2, base: float, height: float, reach: float, rng: RandomNumberGenerator
 ) -> Callable:
@@ -33,14 +42,15 @@ static func hillside(
 		return base + height * t * t
 
 
-## Flat ground with one Gaussian hill somewhere in the middle half of the map.
+## Flat ground with one Gaussian hill in the middle half of the map.
 ##
-## Args:
-##   size: Map size in columns.
-##   base: Height of the flat ground.
-##   peak: Range of hill heights, inclusive.
-##   width: Range of hill widths (Gaussian sigma, in columns).
-##   rng: Random source.
+## [param size]: Map size in columns.
+## [param base]: Height of the flat ground.
+## [param peak]: Range of the peak height above [param base].
+## [param width]: Range of the Gaussian sigma, in columns.
+## [param rng]: Random source.
+##
+## Returns: The height function.
 static func hill(
 	size: Vector2, base: float, peak: Vector2i, width: Vector2, rng: RandomNumberGenerator
 ) -> Callable:

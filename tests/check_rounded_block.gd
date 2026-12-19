@@ -1,13 +1,13 @@
 ## Rounded block check: the generated block mesh is a closed, outward box.
 ##
-## Builds RoundedBlock meshes for a few sizes and bevels and checks each one:
-## 44 triangles on 24 distinct positions, every position on a flat face
-## (one component ±half, the others ±inner), the mesh closed with every edge
-## shared by exactly two triangles in opposite directions, triangles wound
-## clockwise seen from outside (Godot's front face), vertex normals
-## axis-aligned and pointing away from the triangle's inside, and the bounds
-## equal to the size. Exits with code 1 if any check fails.
-##   godot --headless --path . --script res://tests/check_rounded_block.gd
+## For each case, checks the triangle and position counts, that every vertex
+## lies on the flat face its normal names, that every edge is shared once in
+## each direction, that triangles are clockwise from outside, that normals
+## point outward, and that the bounds equal the size. Exits with code 1 if any
+## check fails.
+##
+## Run with:
+## godot --headless --path . --script res://tests/check_rounded_block.gd
 extends SceneTree
 
 const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
@@ -19,13 +19,16 @@ const CASES := [
 	[Vector3(1.0, BlockTypeScript.BLOCK_HEIGHT, 1.0), 0.12],
 	[Vector3(2.0, 0.5, 1.5), 0.2],
 ]
+## Triangles in a block mesh: 6 faces and 12 bevel strips of two, plus 8 corners.
 const TRIANGLES := 44
+## Distinct vertex positions: 4 corners of each of the 6 flat faces.
 const POSITIONS := 24
 const EPSILON := 1e-5
 
 var _failures := 0
 
 
+## Checks every case and quits with the result.
 func _init() -> void:
 	for case in CASES:
 		_check(case[0], case[1])
@@ -33,7 +36,10 @@ func _init() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
-## Checks one mesh built with `size` and `bevel`.
+## Checks one mesh built with a size and bevel.
+##
+## [param size]: Edge lengths.
+## [param bevel]: Bevel width.
 func _check(size: Vector3, bevel: float) -> void:
 	var label := "size %s bevel %s" % [size, bevel]
 	var mesh: ArrayMesh = RoundedBlockScript.build(size, bevel)
@@ -61,6 +67,7 @@ func _check(size: Vector3, bevel: float) -> void:
 		var b := vertices[corner[1]]
 		var c := vertices[corner[2]]
 		var centre := (a + b + c) / 3.0
+		# Clockwise from outside: the cross product points inward.
 		var winding := (b - a).cross(c - a)
 		if winding.dot(centre) >= 0.0:
 			_fail(label, "triangle %d not clockwise from outside" % t)
@@ -84,7 +91,15 @@ func _check(size: Vector3, bevel: float) -> void:
 		_fail(label, "bounds %s" % aabb)
 
 
-## Whether `p` lies on the flat face whose unit axis normal is `n`.
+## Whether a position lies on the flat face a unit axis normal names: ±half on
+## the normal's axis, on its side, and ±inner on the other two.
+##
+## [param p]: Vertex position.
+## [param n]: Vertex normal.
+## [param half]: Half the box size.
+## [param inner]: Half-extent of the flat faces, half minus the bevel.
+##
+## Returns: True if the position lies on that face.
 func _on_face(p: Vector3, n: Vector3, half: Vector3, inner: Vector3) -> bool:
 	var axis := -1
 	for i in 3:
@@ -99,11 +114,19 @@ func _on_face(p: Vector3, n: Vector3, half: Vector3, inner: Vector3) -> bool:
 	return signf(p[axis]) == n[axis]
 
 
-## Position rounded to a string, for matching shared vertices.
+## A position rounded to a string, as a key for matching vertices.
+##
+## [param p]: The position.
+##
+## Returns: The key.
 func _key(p: Vector3) -> String:
 	return "%.4f,%.4f,%.4f" % [p.x, p.y, p.z]
 
 
+## Counts a failure and reports the first 20.
+##
+## [param label]: The case.
+## [param message]: What went wrong.
 func _fail(label: String, message: String) -> void:
 	_failures += 1
 	if _failures <= 20:

@@ -1,23 +1,19 @@
-## Soil: dirt settling on bedrock like a sticky substance.
+## Soil: dirt settling on bedrock.
 ##
-## Dirt is laid one layer per pass over all columns at once. A column gets a
-## layer only if its new top would be at most `max_step` above its lowest
-## neighbour, so dirt covers flat and gently sloping ground and leaves steep
-## slopes and the edges of cliffs as bare rock.
+## Each pass adds one layer of dirt to every column whose new top would be at
+## most max_step above its lowest neighbour, judged against the surface at the
+## start of the pass. Steep slopes stay bare rock.
 class_name Soil
 extends RefCounted
 
 
-## Dirt depth on each column after `passes` passes over the rock.
+## Settles dirt on a rock surface.
 ##
-## Args:
-##   rock: Rock surface heights.
-##   passes: Number of layers laid at most.
-##   max_step: Largest height a column may stand above its lowest neighbour
-##     after a layer is added.
+## [param rock]: Rock surface heights.
+## [param passes]: Number of passes, the most layers a column can get.
+## [param max_step]: Largest height above the lowest neighbour after a layer.
 ##
-## Returns:
-##   A HeightMap of dirt depths.
+## Returns: Dirt depth of each column.
 static func settle(rock: HeightMap, passes: int, max_step: int) -> HeightMap:
 	var dirt := HeightMap.new(rock.size)
 	for pass_index in passes:

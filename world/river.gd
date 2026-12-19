@@ -1,24 +1,21 @@
 ## River: routes water downhill over a height map to the map edge.
+##
+## A priority flood from the start column: it always moves on from the lowest
+## reached column, so a pit fills before the water spills over its rim. The
+## route is the chain of links back from the first edge column reached.
 class_name River
 extends RefCounted
 
 
-## Route water takes from `start` until it reaches the map edge.
+## Route water takes from a column to the map edge.
 ##
-## Water always moves on from the lowest column it has reached so far, picking
-## at random among equally low ones. It runs downhill where it can; in a pit
-## it fills up and spills over the lowest point of the rim, and on flat ground
-## it wanders at random. This always reaches an edge.
+## [param heights]: Surface heights.
+## [param start]: Start column.
+## [param rng]: Breaks ties between equally low columns.
 ##
-## Args:
-##   heights: Surface heights.
-##   start: Column where the water starts.
-##   rng: Random source for ties.
-##
-## Returns:
-##   The columns of the route, in order, from `start` to an edge column.
+## Returns: Columns from [param start] to an edge column.
 static func find_route(heights: HeightMap, start: Vector2i, rng: RandomNumberGenerator) -> Array[Vector2i]:
-	var came_from := {start: start}
+	var came_from := {start: start}  # reached column -> column it was reached from
 	var waiting := {}  # height -> Array of reached columns not yet moved on from
 	waiting[heights.get_height(start)] = [start]
 	var column := start
@@ -27,6 +24,8 @@ static func find_route(heights: HeightMap, start: Vector2i, rng: RandomNumberGen
 		var columns: Array = waiting[lowest]
 		var i := rng.randi_range(0, columns.size() - 1)
 		column = columns[i]
+		# Removes the pick by moving the last entry into its slot, which is
+		# cheaper than erasing from the middle; the order does not matter.
 		columns[i] = columns[-1]
 		columns.pop_back()
 		if columns.is_empty():

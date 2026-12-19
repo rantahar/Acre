@@ -1,35 +1,42 @@
 ## Block renderer: draws a BlockGrid with one MultiMesh per block type.
 ##
-## Grid coordinates have z up and Godot's up axis is y, so grid cell
-## (x, y, z) is drawn centred at (x, z * BlockType.BLOCK_HEIGHT, y). With
-## `cull_hidden` set, only blocks with at least one open face are drawn, and
-## the bottom of the grid counts as closed.
+## Grid cell (x, y, z), z up, is drawn centred at
+## (x, z * [constant BlockType.BLOCK_HEIGHT], y) in Godot coordinates.
 class_name BlockRenderer
 extends Node3D
 
+## Offsets to the six face neighbours of a cell.
 const _NEIGHBOURS: Array[Vector3i] = [
 	Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
 	Vector3i(0, 1, 0), Vector3i(0, -1, 0),
 	Vector3i(0, 0, 1), Vector3i(0, 0, -1),
 ]
 
-## Skip blocks with no open face. Faster, but the sky shows through the
-## bevel grooves between blocks, where the skipped blocks would be.
+## Skip blocks with no open face. Faster, but the sky shows through the bevel grooves.
 @export var cull_hidden := false
 
 
-## Centre of a grid cell in Godot world coordinates.
+## Centre of a grid cell in Godot coordinates.
+##
+## [param cell]: The grid cell.
+##
+## Returns: The centre.
 static func to_world(cell: Vector3i) -> Vector3:
 	return grid_to_world(Vector3(cell))
 
 
-## A position in grid coordinates (z up, cells one unit apart) in Godot world
-## coordinates.
+## Converts a position in grid coordinates to Godot coordinates.
+##
+## [param position]: Position in grid coordinates.
+##
+## Returns: (x, z * [constant BlockType.BLOCK_HEIGHT], y).
 static func grid_to_world(position: Vector3) -> Vector3:
 	return Vector3(position.x, position.z * BlockType.BLOCK_HEIGHT, position.y)
 
 
-## Replaces what is drawn with the contents of `grid`.
+## Replaces what is drawn with the contents of a grid.
+##
+## [param grid]: The grid to draw.
 func show_grid(grid: BlockGrid) -> void:
 	for child in get_children():
 		child.queue_free()
@@ -45,8 +52,9 @@ func show_grid(grid: BlockGrid) -> void:
 		add_child(_make_layer(type, cells_by_type[type]))
 
 
-## Every drawn block as cell -> block type, from the cells each layer was
-## given; for checking that the drawing matches the grid.
+## Lists the blocks currently drawn.
+##
+## Returns: Cell to block type for every drawn block.
 func drawn_blocks() -> Dictionary:
 	var blocks := {}
 	for layer in get_children():
@@ -57,7 +65,12 @@ func drawn_blocks() -> Dictionary:
 	return blocks
 
 
-## Whether any neighbour of a cell is empty.
+## Whether a cell has an empty face neighbour. Outside the grid counts as empty, except below it.
+##
+## [param grid]: The grid.
+## [param cell]: The cell.
+##
+## Returns: True if any face neighbour is empty.
 func _is_exposed(grid: BlockGrid, cell: Vector3i) -> bool:
 	for offset in _NEIGHBOURS:
 		var neighbour := cell + offset
@@ -66,9 +79,15 @@ func _is_exposed(grid: BlockGrid, cell: Vector3i) -> bool:
 	return false
 
 
-## One MultiMeshInstance3D drawing all given cells with the mesh of `type`.
+## A layer drawing cells with the mesh of a block type, with the type and cells as metadata.
+##
+## [param type]: The block type.
+## [param cells]: Cells to draw.
+##
+## Returns: The new layer.
 func _make_layer(type: int, cells: Array) -> MultiMeshInstance3D:
 	var multimesh := MultiMesh.new()
+	# Must be set before instance_count.
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = load(BlockType.mesh_path(type))
 	multimesh.instance_count = cells.size()

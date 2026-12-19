@@ -2,13 +2,14 @@
 ##
 ## Run from the project root after changing block shapes or colours:
 ##   godot --headless --path . --script res://tools/generate_block_meshes.gd
-## Writes BlockType.mesh_path(type) for every type in BlockType.NAMES.
 extends SceneTree
 
+# Loaded by path: global class names may not be registered under --script.
 const BlockTypeScript := preload("res://blocks/block_type.gd")
 const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
 
 
+## Builds and saves every mesh, then quits.
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(BlockTypeScript.MESH_DIR)
 	for type in BlockTypeScript.NAMES:

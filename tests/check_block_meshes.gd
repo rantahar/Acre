@@ -1,11 +1,12 @@
 ## Block mesh check: the saved block meshes match the generator's output.
 ##
-## For every type in BlockType.NAMES, loads BlockType.mesh_path(type) and
-## checks that it is an ArrayMesh with one surface, that its triangles equal
-## a fresh RoundedBlock.build of the block size (same positions and normals in
-## the same order), and that its material has the type's colour. Run it after
-## tools/generate_block_meshes.gd; exits with code 1 if any check fails.
-##   godot --headless --path . --script res://tests/check_block_meshes.gd
+## For every block type, checks that the saved mesh has one surface with the
+## same positions and normals as a fresh RoundedBlock.build, and a
+## StandardMaterial3D of the type's colour. Run after
+## tools/generate_block_meshes.gd. Exits with code 1 if any check fails.
+##
+## Run with:
+## godot --headless --path . --script res://tests/check_block_meshes.gd
 extends SceneTree
 
 const BlockTypeScript := preload("res://blocks/block_type.gd")
@@ -14,6 +15,7 @@ const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
 var _failures := 0
 
 
+## Checks every block type and quits with the result.
 func _init() -> void:
 	var expected: ArrayMesh = RoundedBlockScript.build(
 		Vector3(1.0, BlockTypeScript.BLOCK_HEIGHT, 1.0)
@@ -25,12 +27,16 @@ func _init() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
-## Checks the saved mesh of `type` against the expected surface arrays.
+## Checks the saved mesh of a block type.
+##
+## [param type]: The block type.
+## [param want]: Surface arrays of the freshly built mesh.
 func _check(type: int, want: Array) -> void:
 	var path: String = BlockTypeScript.mesh_path(type)
 	if not FileAccess.file_exists(path):
 		_fail(path, "missing")
 		return
+	# Bypass the cache so the file on disk is checked.
 	var mesh := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as ArrayMesh
 	if mesh == null:
 		_fail(path, "not an ArrayMesh")
@@ -49,7 +55,12 @@ func _check(type: int, want: Array) -> void:
 		_fail(path, "colour %s" % material.albedo_color)
 
 
-## Whether two vector arrays are equal element by element (approximately).
+## Whether two vector arrays have the same size and approximately equal vectors.
+##
+## [param a]: First array.
+## [param b]: Second array.
+##
+## Returns: True if the arrays match.
 func _same_vectors(a: PackedVector3Array, b: PackedVector3Array) -> bool:
 	if a.size() != b.size():
 		return false
@@ -59,6 +70,10 @@ func _same_vectors(a: PackedVector3Array, b: PackedVector3Array) -> bool:
 	return true
 
 
+## Counts a failure and reports it.
+##
+## [param path]: Path of the mesh.
+## [param message]: What went wrong.
 func _fail(path: String, message: String) -> void:
 	_failures += 1
 	push_error("%s: %s" % [path, message])
