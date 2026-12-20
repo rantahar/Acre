@@ -9,6 +9,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "block_grid.h"
+#include "water.h"
 
 using namespace godot;
 
@@ -17,6 +18,7 @@ void initialize_acre_native(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(BlockGrid);
+	GDREGISTER_CLASS(Water);
 }
 
 void uninitialize_acre_native(ModuleInitializationLevel p_level) {

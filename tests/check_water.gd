@@ -80,7 +80,7 @@ func _depth(water: Water, x: int, y: int, height: int) -> float:
 ## 10 blocks of water in a corner of a closed 5 x 5 box settle to a nearly
 ## still, even layer of 0.4 blocks, with no water lost. A tiny flow may remain.
 func _check_settle() -> void:
-	var water := Water.new(_hollow(Vector3i(7, 7, 6), Vector3i(1, 1, 1), Vector3i(6, 6, 6)))
+	var water := Water.create(_hollow(Vector3i(7, 7, 6), Vector3i(1, 1, 1), Vector3i(6, 6, 6)))
 	water.add(Vector3i(1, 1, 1), 10 * Water.UNITS_PER_BLOCK)
 	for t in 500:
 		water.tick()
@@ -104,7 +104,7 @@ func _check_settle() -> void:
 ## A block of water 9 cells above the floor of a shaft falls at most one cell
 ## per tick and lands whole.
 func _check_fall() -> void:
-	var water := Water.new(_hollow(Vector3i(3, 3, 12), Vector3i(1, 1, 1), Vector3i(2, 2, 12)))
+	var water := Water.create(_hollow(Vector3i(3, 3, 12), Vector3i(1, 1, 1), Vector3i(2, 2, 12)))
 	var start := 10
 	water.add(Vector3i(1, 1, start), Water.UNITS_PER_BLOCK)
 	var ok := true
@@ -128,7 +128,7 @@ func _check_u_tube() -> void:
 	var grid := _hollow(Vector3i(9, 3, 12), Vector3i(1, 1, 1), Vector3i(8, 2, 2))
 	grid.fill_box(Vector3i(1, 1, 1), Vector3i(2, 2, 12), BlockType.EMPTY)
 	grid.fill_box(Vector3i(7, 1, 1), Vector3i(8, 2, 12), BlockType.EMPTY)
-	var water := Water.new(grid)
+	var water := Water.create(grid)
 	for z in range(1, 11):
 		water.add(Vector3i(1, 1, z), Water.UNITS_PER_BLOCK)
 	for t in 1000:
@@ -143,7 +143,7 @@ func _check_u_tube() -> void:
 func _check_source_box() -> void:
 	var grid := _hollow(Vector3i(7, 7, 10), Vector3i(1, 1, 1), Vector3i(6, 6, 9))
 	grid.set_block(Vector3i(1, 1, 1), BlockType.SOURCE)
-	var water := Water.new(grid)
+	var water := Water.create(grid)
 	for t in 2000:
 		water.tick()
 	var extra_per_layer := Water.UNITS_PER_BLOCK / Water.COMPRESSION_PRESSURE
@@ -168,7 +168,7 @@ func _check_channel() -> void:
 	grid.fill_box(Vector3i(0, 4, 1), Vector3i(40, 5, 3), BlockType.GRAY)
 	grid.fill_box(Vector3i(0, 1, 1), Vector3i(1, 4, 3), BlockType.GRAY)
 	grid.set_block(Vector3i(1, 2, 1), BlockType.SOURCE)
-	var water := Water.new(grid)
+	var water := Water.create(grid)
 	for t in 1200:
 		water.tick()
 	var held_before := _total(water)
@@ -191,7 +191,7 @@ func _check_river(map_seed: int) -> void:
 	var generator := TerrainGenerator.new()
 	generator.map_seed = map_seed
 	var grid := generator.generate()
-	var water := Water.new(grid)
+	var water := Water.create(grid)
 	var bed := {}
 	for column in generator.river_bed:
 		bed[column] = true

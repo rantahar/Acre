@@ -12,3 +12,9 @@ scons = "*"
 fetch-godot-cpp = "bash native/fetch_godot_cpp.sh"
 # Builds the native extension into native/bin.
 build-native = "scons -C native -j8"
+# Builds the native extension for the web (no threads) into native/bin.
+# Needs Emscripten 6.0.12 (the version of Godot 4.8's web templates) from
+# emsdk, sourced from $EMSDK (default ~/.local/emsdk); its Python is pixi's.
+build-native-web = "bash -c 'source \"${EMSDK:-$HOME/.local/emsdk}/emsdk_env.sh\" >/dev/null 2>&1 && scons -C native -j8 platform=web threads=no target=template_debug'"
+# Exports the web build to build/web; needs the Godot 4.8 web export templates.
+export-web = "mkdir -p build/web && godot --headless --path . --export-debug Web build/web/index.html"

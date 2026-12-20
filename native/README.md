@@ -4,7 +4,9 @@
 (`acre_native.gdextension`). It holds the map data that whole-map loops run
 over, where GDScript is too slow: the block grid (`BlockGrid`), with each cell's
 block type and whether a steward can stand in it, the scan for loose blocks,
-and the A* path search, which stewards run on worker threads.
+and the A* path search, which stewards run on worker threads; and the water
+(`Water`), the amount of water in each cell and its flows by pressure, updated
+every tick. Both are created from GDScript with their static `create`.
 
 Build, from the project root (the C++ compiler and scons come from pixi):
 
@@ -14,5 +16,16 @@ Build, from the project root (the C++ compiler and scons come from pixi):
 Then run `godot --headless --path . --import` once so Godot registers the
 extension. The game does not start without the built library.
 
-Only the Linux debug library is built so far; the release and web builds need
-their own targets (web needs Emscripten).
+Only the Linux debug library is built so far; the release build needs its own
+target.
+
+[Claude Opus 5.5] The web build is single-threaded and needs Emscripten 6.0.12,
+the version Godot 4.8's web templates were built with, installed with emsdk in
+`~/.local/emsdk` (or set `EMSDK`), and the Godot 4.8 web export templates:
+
+    pixi run build-native-web  # builds native/bin/libacre_native.web.*.wasm
+    pixi run export-web        # exports the "Web" preset to build/web
+    pixi run python3 -m http.server -d build/web 8060
+
+Then open http://localhost:8060. Without threads, `WorkerThreadPool` runs each
+task at once inside `add_task`, so stewards search paths on the main thread.

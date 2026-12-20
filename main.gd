@@ -31,7 +31,7 @@ func _ready() -> void:
 	print("Map seed: %d" % generator.map_seed)
 	_grid = generator.generate()
 	_renderer.show_grid(_grid)
-	_water = Water.new(_grid)
+	_water = Water.create(_grid)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
 	_add_steward(Vector2i(centre.x, centre.y))

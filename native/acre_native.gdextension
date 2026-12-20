@@ -7,3 +7,5 @@ compatibility_minimum = "4.5"
 
 linux.debug.x86_64 = "res://native/bin/libacre_native.linux.template_debug.x86_64.so"
 linux.release.x86_64 = "res://native/bin/libacre_native.linux.template_release.x86_64.so"
+web.debug.wasm32 = "res://native/bin/libacre_native.web.template_debug.wasm32.nothreads.wasm"
+web.release.wasm32 = "res://native/bin/libacre_native.web.template_release.wasm32.nothreads.wasm"

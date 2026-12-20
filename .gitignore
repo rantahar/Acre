@@ -29,4 +29,8 @@ mono_crash.*.json
 native/godot-cpp/
 native/bin/
 native/src/*.os
+native/src/*.o
 .sconsign.dblite
+
+# Web export output (pixi run export-web)
+build/

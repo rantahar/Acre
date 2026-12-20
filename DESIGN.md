@@ -22,7 +22,7 @@ Simulation set in the Acres (world: `claude/solarpunk-world.md`). Design notes l
 ## Physics
 [Claude Opus 5.5]
 
-One set of rules for all blocks, water included. Momentum replaces a stored water direction.
+One set of rules for all solid blocks (planned). Water uses amounts per cell instead (below).
 
 For each block:
   - location, displayd
@@ -35,7 +35,7 @@ For each block:
 - Each block has an integer momentum vector
 - Gravity adds 1 downward per tick unless the block is supported
 - Friction takes 1 off per tick while the block touches something
-- Momentum 0: the block is still. Still water follows the difference-of-2 rule
+- Momentum 0: the block is still
 - Speed is capped at 1 cell per tick, so blocks cannot skip through each other
 - Pushing passes momentum along a row of blocks
 - Two blocks moving into the same cell need a collision rule. Update order is fixed so results are repeatable
@@ -55,17 +55,17 @@ For each block:
 ### Water as amounts (current implementation)
 [Claude Opus 5.5]
 
-Blocky water moving as whole blocks dithers, so water is simulated as amounts per cell instead (like ONI); a blocky version that works would have been nicer but does not seem possible, with momentum per flow direction, driven by pressure. Liquids and gases need this kind of system; solids need a different one (block momentum and the stability rule above).
+Blocky water moving as whole blocks dithers, so water is simulated as amounts per cell instead (like ONI); a blocky version that works would have been nicer but does not seem possible. Water has momentum per flow direction, driven by pressure. Liquids and gases need this kind of system; solids need a different one (block momentum and the stability rule above).
 
-- Water is counted in units, 100 to a block; water amounts and flows are floating point; a cell is drawn as water when it holds at least 1 unit, and less than 0.01 units counts as dry
-- 8 ticks per second; sources do not block: water appears in the source cell itself, 10 units per tick (0.8 blocks per second), stopping while the pressure at the source is 400 units (4 blocks) or more, so a closed basin fills to a fixed depth; open edges of the map drain water (until aquifer edges exist)
-- Pressure is a field kept from tick to tick. A cell that is not full has pressure equal to its water; a full cell takes, once per tick, the average of what its open neighbours imply: a side neighbour's pressure, the pressure above plus 100, the pressure below minus 100, air as 0. Pressure so spreads through full water in all directions, a cell or so per tick, and in still water grows by 100 per layer of depth. It is not solved within a tick: flow evens it out over ticks
-- Pressure compresses water: a cell holds 100 units up to pressure 100, growing evenly to 112.5 at pressure 200 (a full block of water above). Only water overlaps water, solids hold none. In a deep pool every cell below the top holds 112.5, so flows between full cells cannot change amounts and the pool is still
-- Vertical movement has no momentum, so nothing is thrown and falling water splashes to a stop; water moves at most one cell up or down per tick. Each tick water first falls (filling the cell below to its capacity, unless pressure there pushes up), then flows sideways, then rises: what a cell holds beyond its capacity, or what pressure pushes up when it exceeds the pressure above plus a block's weight (an eighth of the excess, at most 12.5 units per tick). That pushes water up a pipe that turns up: a U-tube levels out
+- Water is counted in units, 100 to a block; amounts are floating point; a cell is drawn as water when it holds at least 1 unit, and less than 0.01 units counts as dry. Only water overlaps water, solids hold none
+- Water is slightly compressible, and pressure follows from the amount in the cell alone: p = amount up to a full block, plus 10 for every unit beyond it (COMPRESSION_PRESSURE). A full block of water above presses 10 extra units into a cell, so a settled pool holds 10 more units per layer of depth and its pressure grows by 100 per layer. Air has pressure 0. The weight in the flow equation stays a fixed 100 per block (Boussinesq approximation): with the real amount, the soft compression would make deep water exponentially heavier
+- Every cell keeps a flow (momentum) toward each of its six neighbours, in units per tick: f = 0.95 f + 0.25 (p - p_n - 100 dz) / (k + k_n), where dz is +1 toward the cell above and -1 toward the cell below, and k is the pressure one more unit adds to a cell (1 up to a full block, 10 beyond it). The last factor is the amount that would even out the two pressures, so compressed water moves as calmly as surface water; dividing by the pressure difference alone made compressed cells flip every tick. Read in amounts: gravity is worth 100 units at the free surface and 10 inside the water, so the kink in the pressure function is where the block stops taking water freely
+- Flows are at most 12.5 units per tick and flows below 0.01 units do not move water; flows are scaled down to what the cell holds; all flows then move at once. Water flowing off the side or top of the map is lost (open edges drain until aquifer edges exist)
+- Falling is the downward flow: no free-fall step. Water pours down as a stream, its front moving at most one cell per tick. Bouncing is physical; friction (5% of each flow per tick) turns it into heat so that drops bounce and pools settle
+- 8 ticks per second; sources do not block: water appears in the source cell itself, 10 units per tick (0.8 blocks per second), while the pressure there is below 330. Water flowing away keeps the source's pressure low while filling, so the source overshoots a little and never takes the excess back; 330 fills a closed 5 x 5 pool 4 blocks deep (bottom pressure 400). The coarse step is on purpose; the overshoot depends a little on the basin
 - Rain falls as a solid water block that becomes water when it touches a block below
-- Sideways flow follows the virtual pipe model (Mei et al. 2007) layer by layer, driven by the pressure difference between side neighbours on the same layer
-- Every cell keeps a flow (momentum) toward each of its four side neighbours, in units per tick. Each tick friction takes 5% of each flow, then an eighth of the pressure difference is added; a flow is at most 12.5 units per tick (PUSH_SHARE times a full block; momentum cap) and flows below 0.01 units do not move water; flows are scaled down to what the cell holds if they add up to more, and to the room of the cell they flow into (its capacity less what it holds, plus what it sends out); the flows then move that many units
-- History: vertical momentum made a deep column compress and bounce. Pressure as the water in the unbroken run above a cell could not pass through a tunnel or up a pipe, so a U-tube never levelled, and a fixed 110-unit cell limit let full cells at the bottom of a pool keep pushing water into each other. Dividing the push by the column depth (an earlier 2D-like fix) was dropped
+- Water is C++ (native/src/water.h), like the grid: one tick on the river map takes about 0.05 ms (1.9 ms in GDScript). tests/check_water.gd checks settling, falling, a U-tube, a filling pool, a channel and the generated river
+- History: a stored water direction, then whole blocks (dithered); vertical momentum without damping bounced; pressure as the water above a cell could not pass a tunnel, so a U-tube never levelled; a pressure field averaged from neighbours was not tied to the amounts, so compression depended on how water arrived; pressure differences times a fixed share were unstable in compressed water
 - Weight on a floor held up from the side has a direction, so this pressure model does not cover building stability
 
 ### Water sources and sinks
@@ -83,8 +83,15 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 - [Claude Opus 5.5] Model (placeholder): a bit narrower than a block so it floats on top of one, a bit taller than a block with the head; head narrower than the body (stewards/steward_model.gd)
 - [Claude Opus 5.5] Carries 10 water units at most, from any cell with visible water; carried things show as a 0.6 block in front
 - [Claude Opus 5.5] Paths: A* on the live grid (no prebuilt graph), since the map changes and many stewards will change it
-- [Claude Opus 5.5] The grid is C++ (native/, a GDExtension): each cell holds its block type (0 empty) and whether a steward can stand there, recomputed from the neighbours after every change. Whole-map loops (target scans, path search: outward from the steward to the first target found) live there; GDScript calls cost ~0.5 µs, C++ ~0.02 µs. A search over the whole map takes ~0.3 ms. Stewards think (search) on worker threads; the grid has a read/write lock for that
+- [Claude Opus 5.5] The grid is C++ (native/, a GDExtension): each cell holds its block type (0 empty) and whether a steward can stand there, recomputed from the neighbours after every change. Whole-map loops (target scans, path search: outward from the steward to the first target found) live there; GDScript calls cost ~0.5 µs, C++ ~0.02 µs. A search over the whole map takes ~0.3 ms. Stewards think (search) on worker threads; the grid has a read/write lock for that. On the web build (no threads) the search runs on the main thread inside WorkerThreadPool.add_task
 - [Claude Opus 5.5] Grid and drawn blocks must agree. A picked-up block leaves the grid (the cell is empty; the steward and carried block are not recorded) and is recorded again when placed. Moving blocks (not built yet) reserve both cells until done; a moving block cannot be picked up; on arrival the block is recorded and the reservation released. tests/check_grid_consistency.gd checks the drawing against the grid and that blocks are only moved
+
+## Engine and builds
+[Claude Opus 5.5]
+
+- Godot 4.8 with the GL Compatibility renderer; map-wide loops (grid, path search, water) are C++ in a GDExtension (native/)
+- Web export: official 4.8 templates, extension built with Emscripten 6.0.12 without threads (`pixi run build-native-web`, `pixi run export-web`); it exports without errors; the first browser test stopped at the start screen because that browser had no WebGL 2 (Godot 4 needs it, there is no WebGL 1 fallback), so the game itself is not tested on the web yet
+- Only debug builds so far; no release build task
 
 ## Needs chain (example)
 - House → table → bed → steward is content
@@ -117,9 +124,7 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 6. **Scaling and score** — housing and more stewards; auction-value score; then hazards.
 
 ## Open questions
-- Exact water rule: what "down 2 blocks" means in the grid
 - Collision rule: what happens when two blocks move into the same cell, and the fixed update order
 - Stability limit: distance from support (local, cheap, caps overhang length) or weight carried (needs load propagation, heavy roofs fail realistically)
 - Receptor drain: without limit (works like a plughole) or at a fixed rate (water backs up in wet periods, so flooding comes from the rules)
-- Engine: web app (as in the RTS test) or Godot
 - Block colours: a fixed palette, one per block type, or procedural colours created by interactions
