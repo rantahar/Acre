@@ -117,7 +117,7 @@ func _is_free_spot(cell: Vector3i, spot: Vector3i) -> bool:
 ##
 ## Returns: True if the cell holds at least [constant Water.VISIBLE_AMOUNT] units.
 func _has_water(cell: Vector3i) -> bool:
-	return _water.amount(cell) >= Water.VISIBLE_AMOUNT
+	return _water.is_visible(cell)
 
 
 ## The empty cell above the top block of a column, searching down from the top.

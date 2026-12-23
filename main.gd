@@ -1,5 +1,5 @@
-## Main scene: generates a map, runs the water, draws both and places a
-## steward at work.
+## Main scene: generates a map, runs the water and block rules, draws the
+## blocks and water and places a steward at work.
 extends Node3D
 
 ## Grid size in blocks, z up.
@@ -13,7 +13,8 @@ const TICK_SECONDS := 0.125
 
 var _grid: BlockGrid
 var _water: Water
-## Real time since the last water tick, in seconds.
+var _rules: BlockRules
+## Real time since the last tick, in seconds.
 var _since_tick := 0.0
 
 @onready var _renderer: BlockRenderer = $BlockRenderer
@@ -32,19 +33,22 @@ func _ready() -> void:
 	_grid = generator.generate()
 	_renderer.show_grid(_grid)
 	_water = Water.create(_grid)
+	_rules = BlockRules.create(_grid, _water)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
 	_add_steward(Vector2i(centre.x, centre.y))
 
 
-## Runs at most one water tick per frame, every [constant TICK_SECONDS], and
-## redraws the water.
+## Runs at most one tick per frame, every [constant TICK_SECONDS]: the block
+## rules, then the water. Redraws the water, and the blocks if any changed.
 ##
 ## [param delta]: Seconds since the last frame.
 func _process(delta: float) -> void:
 	_since_tick += delta
 	if _since_tick >= TICK_SECONDS:
 		_since_tick = fmod(_since_tick, TICK_SECONDS)
+		if _rules.tick():
+			_renderer.show_grid(_grid)
 		_water.tick()
 		_water_renderer.show_water(_water, _grid)
 

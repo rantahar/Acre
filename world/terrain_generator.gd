@@ -3,8 +3,9 @@
 ## A map is built as layer maps of per-column thickness: rock, dirt on the
 ## rock, and one layer of green on columns with dirt. A river is carved from a
 ## source on the highest point to the map edge, then the layers become blocks,
-## and loose rocks and bushes are scattered off the river bed. The same seed
-## and settings give the same map.
+## loose rocks and bushes are scattered off the river bed, and a 3 x 3 white
+## supply area is put on one side. The same seed and settings give the same
+## map.
 class_name TerrainGenerator
 extends RefCounted
 
@@ -51,11 +52,16 @@ var rock_chance := 0.01
 ## Chance per vegetated column of a bush.
 var bush_chance := 0.02
 
+## Distance of the white supply area's middle column from the map edge.
+var supply_inset := 2
+
 ## River bed columns of the last generated map.
 var river_bed: Array[Vector2i] = []
+## Middle cell of the white supply area of the last generated map.
+var supply_centre := Vector3i.ZERO
 
 
-## Generates a new map and sets [member river_bed].
+## Generates a new map and sets [member river_bed] and [member supply_centre].
 ##
 ## Returns: The new map.
 func generate() -> BlockGrid:
@@ -80,6 +86,7 @@ func generate() -> BlockGrid:
 		for x in size.x:
 			_fill_column(grid, Vector2i(x, y), rock, dirt, green)
 	_scatter(grid, rock.plus(dirt).plus(green), green, bed, rng)
+	supply_centre = _place_supply(grid, bed, rng)
 	var source_top := rock.get_height(source) + dirt.get_height(source) + green.get_height(source)
 	grid.set_block(Vector3i(source.x, source.y, source_top), BlockType.SOURCE)
 	return grid
@@ -190,6 +197,63 @@ func _fill_column(grid: BlockGrid, column: Vector2i, rock: HeightMap, dirt: Heig
 		for i in layer[0].get_height(column):
 			grid.set_block(Vector3i(column.x, column.y, z), layer[1])
 			z += 1
+
+
+## Puts a level 3 x 3 area of white blocks in the middle of a random map side,
+## off the river bed, on gray rock filled up to the highest of its columns.
+## The first side clear of the river is used, else the last one tried.
+##
+## [param grid]: The grid.
+## [param bed]: River bed columns.
+## [param rng]: Random source.
+##
+## Returns: The middle cell of the area.
+func _place_supply(grid: BlockGrid, bed: Array[Vector2i], rng: RandomNumberGenerator) -> Vector3i:
+	var middle := Vector2i(size.x / 2, size.y / 2)
+	var side_centres: Array[Vector2i] = [
+		Vector2i(supply_inset, middle.y), Vector2i(size.x - 1 - supply_inset, middle.y),
+		Vector2i(middle.x, supply_inset), Vector2i(middle.x, size.y - 1 - supply_inset),
+	]
+	var first_side := rng.randi_range(0, side_centres.size() - 1)
+	var centre := side_centres[first_side]
+	for i in side_centres.size():
+		centre = side_centres[(first_side + i) % side_centres.size()]
+		if _area_columns(centre).all(func(column: Vector2i) -> bool: return not bed.has(column)):
+			break
+	var area_top := 0
+	for column in _area_columns(centre):
+		area_top = maxi(area_top, _first_empty_z(grid, column))
+	for column in _area_columns(centre):
+		for z in range(_first_empty_z(grid, column), area_top):
+			grid.set_block(Vector3i(column.x, column.y, z), BlockType.GRAY)
+		grid.set_block(Vector3i(column.x, column.y, area_top), BlockType.WHITE)
+	return Vector3i(centre.x, centre.y, area_top)
+
+
+## The 3 x 3 columns around a column.
+##
+## [param centre]: The middle column.
+##
+## Returns: The nine columns.
+func _area_columns(centre: Vector2i) -> Array[Vector2i]:
+	var columns: Array[Vector2i] = []
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			columns.append(centre + Vector2i(dx, dy))
+	return columns
+
+
+## The first empty cell above the top block of a grid column.
+##
+## [param grid]: The grid.
+## [param column]: The column.
+##
+## Returns: Its z; 0 for an empty column.
+func _first_empty_z(grid: BlockGrid, column: Vector2i) -> int:
+	var z := size.z
+	while z > 0 and grid.get_block(Vector3i(column.x, column.y, z - 1)) == BlockType.EMPTY:
+		z -= 1
+	return z
 
 
 ## Puts loose rocks and bushes on the surface, off the river bed.

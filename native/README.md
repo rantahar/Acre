@@ -6,7 +6,9 @@ over, where GDScript is too slow: the block grid (`BlockGrid`), with each cell's
 block type and whether a steward can stand in it, the scan for loose blocks,
 and the A* path search, which stewards run on worker threads; and the water
 (`Water`), the amount of water in each cell and its flows by pressure, updated
-every tick. Both are created from GDScript with their static `create`.
+every tick; and the block rules (`BlockRules`), blocks changing by what they
+touch, applied to every cell every tick. All are created from GDScript with
+their static `create`.
 
 Build, from the project root (the C++ compiler and scons come from pixi):
 

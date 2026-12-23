@@ -106,12 +106,12 @@ func pick_up(target: Vector3i) -> void:
 	blocks_changed.emit()
 
 
-## Puts the carried block into a cell; water there is lost.
+## Puts the carried block into a cell; the water there and above it moves up
+## by one cell.
 ##
 ## [param target]: The cell to place into.
 func place(target: Vector3i) -> void:
-	_water.take(target, _water.amount(target))
-	_grid.set_block(target, carrying)
+	BlockType.place(_grid, _water, target, carrying)
 	_hold(BlockType.EMPTY)
 	blocks_changed.emit()
 

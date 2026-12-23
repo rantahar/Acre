@@ -46,7 +46,7 @@ class Water : public RefCounted {
 	// Single precision, as the flows were in the GDScript version.
 	std::vector<float> flows;
 	// Whether each cell is in wet_list.
-	std::vector<uint8_t> is_wet;
+	std::vector<uint8_t> wet_flags;
 	// Indices of the cells holding water, in the order they became wet.
 	std::vector<int64_t> wet_list;
 	// Indices of the cells that got flows in the last tick.
@@ -54,7 +54,7 @@ class Water : public RefCounted {
 	// Indices of the source cells.
 	std::vector<int64_t> sources;
 
-	// Computes the position of a cell in `amounts` and `is_wet`.
+	// Computes the position of a cell in `amounts` and `wet_flags`.
 	//
 	// [param cell]: A cell inside the grid.
 	//
@@ -137,21 +137,35 @@ public:
 	// [param cell]: The cell.
 	//
 	// Returns: the units in the cell, 0 if dry.
-	double amount(Vector3i cell) const;
+	double get_amount(Vector3i cell) const;
+	// Checks whether a cell holds water.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: true if it holds at least MIN_AMOUNT units, as the cells of
+	// wet_cells do.
+	bool is_wet(Vector3i cell) const;
+	// Checks whether a cell holds enough water to be drawn.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: true if it holds at least VISIBLE_AMOUNT units, as the cells
+	// of visible_cells do.
+	bool is_visible(Vector3i cell) const;
 	// Gets the pressure in a cell: its water up to a full block, plus
 	// COMPRESSION_PRESSURE for each unit beyond that.
 	//
 	// [param cell]: The cell.
 	//
 	// Returns: the pressure in units, 0 for a dry cell.
-	double pressure(Vector3i cell) const;
+	double get_pressure(Vector3i cell) const;
 	// Gets the flow out of a cell, as of the last tick.
 	//
 	// [param cell]: The cell.
 	// [param direction]: One of the six unit directions.
 	//
 	// Returns: the units per tick, 0 for a dry cell.
-	double flow(Vector3i cell, Vector3i direction) const;
+	double get_flow(Vector3i cell, Vector3i direction) const;
 	// Adds water to a cell, if it can hold water.
 	//
 	// [param cell]: The cell.
@@ -164,6 +178,18 @@ public:
 	//
 	// Returns: the units removed.
 	double take(Vector3i cell, double units);
+	// Moves the water of a cell and the water column above it up by one cell,
+	// to make room for a block. Call it before the block is put in the cell.
+	// Each cell takes the water of the cell below, up to the first dry cell.
+	// If a cell that cannot hold water ends the column, the top water cell
+	// keeps the water that would move into it, compressed. Water that would
+	// move off the top of the map, or into a block right above the cell, is
+	// lost.
+	//
+	// [param cell]: The cell to empty.
+	//
+	// Returns: the units lost.
+	double displace_up(Vector3i cell);
 	// Lists the cells that hold water.
 	//
 	// Returns: the cells holding at least MIN_AMOUNT units.

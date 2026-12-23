@@ -2,8 +2,9 @@
 ##
 ## Checks that water is conserved and levels out in a closed box, falls one
 ## cell per tick, fills a closed box from a source to SOURCE_MAX_PRESSURE,
-## levels out in both shafts of a U-tube, flows steadily in an open channel without overtopping, and stays in the
-## river bed on generated maps. Exits with code 1 if any check fails.
+## levels out in both shafts of a U-tube, flows steadily in an open channel
+## without overtopping, moves up as a column when a block is placed in it, and
+## stays in the river bed on generated maps. Exits with code 1 if any check fails.
 ##   godot --headless --path . --script res://tests/check_water.gd
 extends SceneTree
 
@@ -20,6 +21,7 @@ func _init() -> void:
 	_check_source_box()
 	_check_u_tube()
 	_check_channel()
+	_check_displace_up()
 	for map_seed in RIVER_SEEDS:
 		_check_river(map_seed)
 	print("water: %s" % ("all checks passed" if _failures == 0 else "%d checks failed" % _failures))
@@ -58,7 +60,7 @@ func _hollow(size: Vector3i, low: Vector3i, high: Vector3i) -> BlockGrid:
 func _total(water: Water) -> float:
 	var total := 0.0
 	for cell in water.wet_cells():
-		total += water.amount(cell)
+		total += water.get_amount(cell)
 	return total
 
 
@@ -73,7 +75,7 @@ func _total(water: Water) -> float:
 func _depth(water: Water, x: int, y: int, height: int) -> float:
 	var units := 0.0
 	for z in range(1, height):
-		units += water.amount(Vector3i(x, y, z))
+		units += water.get_amount(Vector3i(x, y, z))
 	return units / Water.UNITS_PER_BLOCK
 
 
@@ -86,16 +88,16 @@ func _check_settle() -> void:
 		water.tick()
 	var before := {}
 	for cell in water.wet_cells():
-		before[cell] = water.amount(cell)
+		before[cell] = water.get_amount(cell)
 	water.tick()
 	var changed := 0
 	for cell in before:
-		if absf(water.amount(cell) - before[cell]) > 1.0:
+		if absf(water.get_amount(cell) - before[cell]) > 1.0:
 			changed += 1
 	var spread := 0.0
 	for x in range(1, 6):
 		for y in range(1, 6):
-			spread = maxf(spread, absf(water.amount(Vector3i(x, y, 1)) - 40.0))
+			spread = maxf(spread, absf(water.get_amount(Vector3i(x, y, 1)) - 40.0))
 	_expect(absf(_total(water) - 1000.0) < 0.01, "settle: water conserved (%.2f of 1000 units)" % _total(water))
 	_expect(spread < 0.5, "settle: floor level within 0.5 units of 40 (off by %.2f)" % spread)
 	_expect(changed == 0, "settle: nearly still after 500 ticks (%d cells changing by over 1 unit)" % changed)
@@ -117,8 +119,8 @@ func _check_fall() -> void:
 			ok = false
 			print("      tick %d: lowest water at z = %d, at most %d cells down" % [t, lowest, t])
 	_expect(ok, "fall: water falls at most one cell per tick")
-	_expect(absf(water.amount(Vector3i(1, 1, 1)) - Water.UNITS_PER_BLOCK) < 0.01,
-		"fall: the whole block lands (%.2f units on the floor)" % water.amount(Vector3i(1, 1, 1)))
+	_expect(absf(water.get_amount(Vector3i(1, 1, 1)) - Water.UNITS_PER_BLOCK) < 0.01,
+		"fall: the whole block lands (%.2f units on the floor)" % water.get_amount(Vector3i(1, 1, 1)))
 
 
 ## Water poured into one shaft of a U-tube levels out at the same height in
@@ -177,10 +179,30 @@ func _check_channel() -> void:
 	var over_banks := 0.0
 	for cell in water.wet_cells():
 		if cell.z >= 3:
-			over_banks += water.amount(cell)
+			over_banks += water.get_amount(cell)
 	var change := (_total(water) - held_before) / Water.UNITS_PER_BLOCK
 	_expect(absf(change) < 0.5, "channel: steady (held water changed %+.2f blocks in 400 ticks)" % change)
 	_expect(over_banks < 0.1 * Water.UNITS_PER_BLOCK, "channel: %.2f blocks above the banks" % (over_banks / Water.UNITS_PER_BLOCK))
+
+
+## Placing a block in a closed shaft of water moves each cell's water up by
+## one cell, up to the first dry cell; under a block the top cell keeps the
+## extra water; a block right above the cell loses it.
+func _check_displace_up() -> void:
+	var grid := _hollow(Vector3i(3, 3, 6), Vector3i(1, 1, 1), Vector3i(2, 2, 5))
+	var water := Water.create(grid)
+	var shaft: Array[Vector3i] = [Vector3i(1, 1, 1), Vector3i(1, 1, 2), Vector3i(1, 1, 3), Vector3i(1, 1, 4)]
+	water.add(shaft[0], 100.0)
+	water.add(shaft[1], 60.0)
+	var lost_units := BlockType.place(grid, water, shaft[0], BlockType.GRAY)
+	var moved := [water.get_amount(shaft[1]), water.get_amount(shaft[2]), water.get_amount(shaft[3])]
+	_expect(lost_units == 0.0 and moved == [100.0, 60.0, 0.0], "displace up: column moves up one cell (%s)" % [moved])
+	water.add(shaft[3], 30.0)
+	BlockType.place(grid, water, shaft[1], BlockType.GRAY)
+	moved = [water.get_amount(shaft[2]), water.get_amount(shaft[3])]
+	_expect(moved == [100.0, 90.0], "displace up: top cell under a block keeps the extra (%s)" % [moved])
+	lost_units = BlockType.place(grid, water, shaft[3], BlockType.GRAY)
+	_expect(lost_units == 90.0 and water.get_amount(shaft[3]) == 0.0, "displace up: lost under a block right above (%.1f lost)" % lost_units)
 
 
 ## On a generated map the river's water stays in the bed and leaves the map
@@ -201,7 +223,7 @@ func _check_river(map_seed: int) -> void:
 	var off_bed_edge := 0
 	for cell in water.wet_cells():
 		var column := Vector2i(cell.x, cell.y)
-		if water.amount(cell) >= Water.VISIBLE_AMOUNT and not bed.has(column):
+		if water.is_visible(cell) and not bed.has(column):
 			outside += 1
 		var on_edge: bool = cell.x == 0 or cell.y == 0 or cell.x == grid.size.x - 1 or cell.y == grid.size.y - 1
 		if on_edge and not bed.has(column):

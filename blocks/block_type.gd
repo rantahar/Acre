@@ -5,8 +5,9 @@
 class_name BlockType
 extends RefCounted
 
-## Block types: no block, vegetation, water, dirt, rock, water source.
-enum { EMPTY, GREEN, BLUE, BROWN, GRAY, SOURCE }
+## Block types: no block, vegetation, water, dirt, rock, water source, basic
+## concrete.
+enum { EMPTY, GREEN, BLUE, BROWN, GRAY, SOURCE, WHITE }
 
 ## Folder holding one generated mesh per drawable block type.
 const MESH_DIR := "res://assets/blocks"
@@ -21,6 +22,7 @@ const NAMES := {
 	BROWN: "brown",
 	GRAY: "gray",
 	SOURCE: "source",
+	WHITE: "white",
 }
 
 ## Colour of each drawable type.
@@ -30,6 +32,7 @@ const COLORS := {
 	BROWN: Color(0.55, 0.37, 0.22),
 	GRAY: Color(0.56, 0.57, 0.60),
 	SOURCE: Color(0.45, 0.85, 0.95),
+	WHITE: Color(0.92, 0.92, 0.90),
 }
 
 

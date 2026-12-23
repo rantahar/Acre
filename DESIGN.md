@@ -16,6 +16,13 @@ Simulation set in the Acres (world: `claude/solarpunk-world.md`). Design notes l
 
 ## Block rules (first set)
 - Brown (soil) + water → green (plant)
+- [Claude Opus 5.5] Current rules (native/src/block_rules.h, run every tick before the water; tests/check_block_rules.gd):
+  - A block touches water when a face neighbour holds visible water (at least 1 unit)
+  - Brown touching water takes 10 units from that water cell and turns green
+  - Green not touching water for 1 minute (480 ticks) turns brown. The generated map's green dries out too, except along water
+  - An empty cell in the middle of a ring of 8 white blocks on its layer gets a white block after 5 seconds (40 ticks); water in it is lost
+- [Claude Opus 5.5] Planned structure: one GDScript class per block type in blocks/, holding that type's rules readably. Every cell will have rules, so a per-cell GDScript update may be too slow; one option is that each class's update runs over all blocks of its type in C++. Block updates only need to run about once per second, not every water tick
+- [Claude Opus 5.5] These are too simple for the long run. The game lives on many interesting combinations, and on many recipe-like rules for things that can be built. Patterns of dirt types grow different trees. A forest floor (if the map starts as a forest) grows trees, but only a couple of kinds; interesting trees need cultivation
 - Water enters from the map boundary at specific boundary slices
 - Water cannot just flow out the edge unless there is an aquifer
 
@@ -64,6 +71,7 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 - Falling is the downward flow: no free-fall step. Water pours down as a stream, its front moving at most one cell per tick. Bouncing is physical; friction (5% of each flow per tick) turns it into heat so that drops bounce and pools settle
 - 8 ticks per second; sources do not block: water appears in the source cell itself, 10 units per tick (0.8 blocks per second), while the pressure there is below 330. Water flowing away keeps the source's pressure low while filling, so the source overshoots a little and never takes the excess back; 330 fills a closed 5 x 5 pool 4 blocks deep (bottom pressure 400). The coarse step is on purpose; the overshoot depends a little on the basin
 - Rain falls as a solid water block that becomes water when it touches a block below
+- [Claude Opus 5.5] Placing a block (BlockType.place, used by stewards and the white ring) moves the water in the cell and the water column above it up by one cell (Water.displace_up). Under a block the top water cell keeps the extra, compressed; water with no room above (a block right above, or the top of the map) is lost
 - Water is C++ (native/src/water.h), like the grid: one tick on the river map takes about 0.05 ms (1.9 ms in GDScript). tests/check_water.gd checks settling, falling, a U-tube, a filling pool, a channel and the generated river
 - History: a stored water direction, then whole blocks (dithered); vertical momentum without damping bounced; pressure as the water above a cell could not pass a tunnel, so a U-tube never levelled; a pressure field averaged from neighbours was not tied to the amounts, so compression depended on how water arrived; pressure differences times a fixed share were unstable in compressed water
 - Weight on a floor held up from the side has a direction, so this pressure model does not cover building stability
@@ -90,12 +98,26 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 [Claude Opus 5.5]
 
 - Godot 4.8 with the GL Compatibility renderer; map-wide loops (grid, path search, water) are C++ in a GDExtension (native/)
-- Web export: official 4.8 templates, extension built with Emscripten 6.0.12 without threads (`pixi run build-native-web`, `pixi run export-web`); it exports without errors; the first browser test stopped at the start screen because that browser had no WebGL 2 (Godot 4 needs it, there is no WebGL 1 fallback), so the game itself is not tested on the web yet
+- Web export: official 4.8 templates, extension built with Emscripten 6.0.12 without threads (`pixi run build-native-web`, `pixi run export-web`); the game runs well in the browser (tested 2026-12-20). The browser needs WebGL 2 (Godot 4 has no WebGL 1 fallback)
 - Only debug builds so far; no release build task
+
+## Player orders
+[Claude Opus 5.5]
+
+Planned, not implemented: the player marks cells, stewards do the work.
+- Mark a block placement: the steward places a white block (basic concrete)
+- [Claude Opus 5.5] White supply: the generated map has a 3 x 3 white area in the middle of one side of the plot, off the river (TerrainGenerator.supply_centre). The ring rule refills its middle within 5 seconds, so white blocks are free for now. It will later become the store; a UBI means something is generated anyway
+- Mark blocks for removal: the steward takes them away
+- Mark storage space: where stewards keep blocks (removed blocks go there)
+
+## Making blocks
+[Claude Opus 5.5]
+
+Planned: a way to make new block types, for example an automation block, a tea block and a water holding block. How they are made is open (see Recipes: workbench conversion).
 
 ## Needs chain (example)
 - House → table → bed → steward is content
-- House: walls on 4 sides, ≥8 blocks per side, plus a roof
+- [Claude Opus 5.5] House: an area of at least 4 x 4 blocks with a wall on 4 sides, each side at least 12 filled blocks, and a full ceiling. A steward can live in a house and lives in the best one; a house with a table and a bed is good
 - Table: 4 blocks supported by 2, green plant block on top
 
 ## Recipes
@@ -124,6 +146,7 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 6. **Scaling and score** — housing and more stewards; auction-value score; then hazards.
 
 ## Open questions
+- [Claude Opus 5.5] House ranking: what besides a table and a bed makes one house better than another
 - Collision rule: what happens when two blocks move into the same cell, and the fixed update order
 - Stability limit: distance from support (local, cheap, caps overhang length) or weight carried (needs load propagation, heavy roofs fail realistically)
 - Receptor drain: without limit (works like a plughole) or at a fixed rate (water backs up in wet periods, so flooding comes from the rules)
