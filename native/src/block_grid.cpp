@@ -3,6 +3,7 @@
 // Holds the world as a 3D array of cells, with standable flags kept current
 // on every change.
 #include "block_grid.h"
+#include "water.h"
 
 #include <godot_cpp/core/class_db.hpp>
 
@@ -13,12 +14,16 @@ using namespace godot;
 
 // Side neighbour offsets (x, y): the four cells next to a cell on its level.
 static const int SIDES[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+// Levels below and above its own cell that a steward reaches into a side cell.
+static const int REACH_DOWN = 1;
+static const int REACH_UP = 2;
 
 void BlockGrid::_bind_methods() {
 	ClassDB::bind_static_method("BlockGrid", D_METHOD("create", "grid_size", "steward_clearance"),
 			&BlockGrid::create, DEFVAL(2));
 	ClassDB::bind_method(D_METHOD("get_size"), &BlockGrid::get_size);
 	ClassDB::bind_method(D_METHOD("get_clearance"), &BlockGrid::get_clearance);
+	ClassDB::bind_method(D_METHOD("get_water"), &BlockGrid::get_water);
 	ClassDB::bind_method(D_METHOD("set_clearance", "steward_clearance"), &BlockGrid::set_clearance);
 	ClassDB::bind_method(D_METHOD("contains", "cell"), &BlockGrid::contains);
 	ClassDB::bind_method(D_METHOD("get_block", "cell"), &BlockGrid::get_block);
@@ -31,6 +36,14 @@ void BlockGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("count_neighbours_each", "cells", "type", "neighbourhood"), &BlockGrid::count_neighbours_each);
 	ClassDB::bind_method(D_METHOD("max_neighbour_state", "cell", "type", "state_index", "neighbourhood"), &BlockGrid::max_neighbour_state);
 	ClassDB::bind_method(D_METHOD("max_neighbour_state_each", "cells", "type", "state_index", "neighbourhood"), &BlockGrid::max_neighbour_state_each);
+	ClassDB::bind_method(D_METHOD("min_neighbour_state", "cell", "type", "state_index", "neighbourhood"), &BlockGrid::min_neighbour_state);
+	ClassDB::bind_method(D_METHOD("min_neighbour_state_each", "cells", "type", "state_index", "neighbourhood"), &BlockGrid::min_neighbour_state_each);
+	ClassDB::bind_method(D_METHOD("sum_neighbour_state", "cell", "type", "state_index", "neighbourhood"), &BlockGrid::sum_neighbour_state);
+	ClassDB::bind_method(D_METHOD("sum_neighbour_state_each", "cells", "type", "state_index", "neighbourhood"), &BlockGrid::sum_neighbour_state_each);
+	ClassDB::bind_method(D_METHOD("count_water_neighbours", "cell", "neighbourhood"), &BlockGrid::count_water_neighbours);
+	ClassDB::bind_method(D_METHOD("count_water_neighbours_each", "cells", "neighbourhood"), &BlockGrid::count_water_neighbours_each);
+	ClassDB::bind_method(D_METHOD("sum_neighbour_water", "cell", "neighbourhood"), &BlockGrid::sum_neighbour_water);
+	ClassDB::bind_method(D_METHOD("sum_neighbour_water_each", "cells", "neighbourhood"), &BlockGrid::sum_neighbour_water_each);
 	BIND_CONSTANT(FACE_NEIGHBOURS);
 	BIND_CONSTANT(LAYER_NEIGHBOURS);
 	BIND_CONSTANT(ALL_NEIGHBOURS);
@@ -52,6 +65,7 @@ Ref<BlockGrid> BlockGrid::create(Vector3i grid_size, int steward_clearance) {
 	grid->size = grid_size;
 	grid->clearance = steward_clearance;
 	grid->cells.assign(size_t(grid_size.x) * grid_size.y * grid_size.z, Cell());
+	grid->water = Water::create_for(grid.ptr());
 	return grid;
 }
 
@@ -82,8 +96,7 @@ void BlockGrid::set_block(Vector3i cell, int type) {
 	std::unique_lock lock(mutex);
 	Cell &grid_cell = cells[index(cell.x, cell.y, cell.z)];
 	if (grid_cell.type != uint8_t(type)) {
-		grid_cell.type = uint8_t(type);
-		grid_cell.states.fill(0);
+		change_type(cell, grid_cell, type);
 	}
 	update_standable(cell, cell + Vector3i(1, 1, 1));
 }
@@ -180,6 +193,110 @@ PackedInt32Array BlockGrid::max_neighbour_state_each(const TypedArray<Vector3i> 
 	return highest_states;
 }
 
+Ref<Water> BlockGrid::get_water() const {
+	return water;
+}
+
+BlockGrid::~BlockGrid() {
+	if (water.is_valid()) {
+		water->detach_grid();
+	}
+}
+
+int BlockGrid::min_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const {
+	ERR_FAIL_INDEX_V(state_index, STATE_COUNT, 0);
+	int lowest_state = 0;
+	bool found = false;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		Vector3i neighbour_cell = cell + offset;
+		if (!contains(neighbour_cell)) {
+			continue;
+		}
+		const Cell &neighbour = cells[index(neighbour_cell.x, neighbour_cell.y, neighbour_cell.z)];
+		if (neighbour.type == type && (!found || neighbour.states[state_index] < lowest_state)) {
+			lowest_state = neighbour.states[state_index];
+			found = true;
+		}
+	}
+	return lowest_state;
+}
+
+PackedInt32Array BlockGrid::min_neighbour_state_each(const TypedArray<Vector3i> &cells_to_check, int type, int state_index, int neighbourhood) const {
+	PackedInt32Array lowest_states;
+	lowest_states.resize(cells_to_check.size());
+	for (int64_t i = 0; i < cells_to_check.size(); i++) {
+		lowest_states[i] = min_neighbour_state(cells_to_check[i], type, state_index, neighbourhood);
+	}
+	return lowest_states;
+}
+
+int BlockGrid::sum_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const {
+	ERR_FAIL_INDEX_V(state_index, STATE_COUNT, 0);
+	int state_sum = 0;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		Vector3i neighbour_cell = cell + offset;
+		if (!contains(neighbour_cell)) {
+			continue;
+		}
+		const Cell &neighbour = cells[index(neighbour_cell.x, neighbour_cell.y, neighbour_cell.z)];
+		if (neighbour.type == type) {
+			state_sum += neighbour.states[state_index];
+		}
+	}
+	return state_sum;
+}
+
+PackedInt32Array BlockGrid::sum_neighbour_state_each(const TypedArray<Vector3i> &cells_to_sum, int type, int state_index, int neighbourhood) const {
+	PackedInt32Array state_sums;
+	state_sums.resize(cells_to_sum.size());
+	for (int64_t i = 0; i < cells_to_sum.size(); i++) {
+		state_sums[i] = sum_neighbour_state(cells_to_sum[i], type, state_index, neighbourhood);
+	}
+	return state_sums;
+}
+
+int BlockGrid::count_water_neighbours(Vector3i cell, int neighbourhood) const {
+	if (water.is_null()) {
+		return 0;
+	}
+	int count = 0;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		if (water->is_visible(cell + offset)) {
+			count++;
+		}
+	}
+	return count;
+}
+
+PackedInt32Array BlockGrid::count_water_neighbours_each(const TypedArray<Vector3i> &cells_to_count, int neighbourhood) const {
+	PackedInt32Array counts;
+	counts.resize(cells_to_count.size());
+	for (int64_t i = 0; i < cells_to_count.size(); i++) {
+		counts[i] = count_water_neighbours(cells_to_count[i], neighbourhood);
+	}
+	return counts;
+}
+
+double BlockGrid::sum_neighbour_water(Vector3i cell, int neighbourhood) const {
+	if (water.is_null()) {
+		return 0.0;
+	}
+	double water_sum = 0.0;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		water_sum += water->get_amount(cell + offset);
+	}
+	return water_sum;
+}
+
+PackedFloat64Array BlockGrid::sum_neighbour_water_each(const TypedArray<Vector3i> &cells_to_sum, int neighbourhood) const {
+	PackedFloat64Array water_sums;
+	water_sums.resize(cells_to_sum.size());
+	for (int64_t i = 0; i < cells_to_sum.size(); i++) {
+		water_sums[i] = sum_neighbour_water(cells_to_sum[i], neighbourhood);
+	}
+	return water_sums;
+}
+
 PackedInt32Array BlockGrid::count_neighbours_each(const TypedArray<Vector3i> &cells_to_count, int type, int neighbourhood) const {
 	PackedInt32Array counts;
 	counts.resize(cells_to_count.size());
@@ -198,13 +315,21 @@ void BlockGrid::fill_box(Vector3i start, Vector3i end, int type) {
 			for (int x = lo.x; x < hi.x; x++) {
 				Cell &grid_cell = cells[index(x, y, z)];
 				if (grid_cell.type != uint8_t(type)) {
-					grid_cell.type = uint8_t(type);
-					grid_cell.states.fill(0);
+					change_type(Vector3i(x, y, z), grid_cell, type);
 				}
 			}
 		}
 	}
 	update_standable(lo, hi);
+}
+
+void BlockGrid::change_type(Vector3i cell, Cell &grid_cell, int type) {
+	bool was_source = grid_cell.type == Water::SOURCE_BLOCK;
+	grid_cell.type = uint8_t(type);
+	grid_cell.states.fill(0);
+	if (was_source || type == Water::SOURCE_BLOCK) {
+		water->set_source(cell, type == Water::SOURCE_BLOCK);
+	}
 }
 
 void BlockGrid::update_standable(Vector3i lo, Vector3i hi) {
@@ -264,7 +389,7 @@ TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) 
 				for (int s = 0; s < 4 && !reachable; s++) {
 					int sx = x + SIDES[s][0];
 					int sy = y + SIDES[s][1];
-					for (int sz = z - 1; sz <= z + 1 && !reachable; sz++) {
+					for (int sz = z - REACH_UP; sz <= z + REACH_DOWN && !reachable; sz++) {
 						reachable = inside(sx, sy, sz) && cells[index(sx, sy, sz)].standable;
 					}
 				}
@@ -338,7 +463,7 @@ Dictionary BlockGrid::find_path(Vector3i from, const Array &targets) const {
 			closed[i] = 1;
 			Vector3i cell = cell_of(i);
 			for (const auto &side : SIDES) {
-				for (int dz = -1; dz <= 1; dz++) {
+				for (int dz = -REACH_DOWN; dz <= REACH_UP; dz++) {
 					Vector3i t = cell + Vector3i(side[0], side[1], dz);
 					if (contains(t) && is_target[index(t.x, t.y, t.z)]) {
 						TypedArray<Vector3i> path;

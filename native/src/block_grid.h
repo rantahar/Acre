@@ -9,6 +9,7 @@
 // This file declares the Cell struct and the BlockGrid class.
 #pragma once
 
+#include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
@@ -18,6 +19,9 @@
 #include <vector>
 
 namespace godot {
+
+class Water;
+
 
 // Number of integer states per cell.
 static constexpr int STATE_COUNT = 2;
@@ -46,6 +50,8 @@ class BlockGrid : public RefCounted {
 	std::vector<Cell> cells;
 	// Read lock for find_path, write lock for changes.
 	mutable std::shared_mutex mutex;
+	// The water in this grid, created with it; the grid owns it.
+	Ref<Water> water;
 
 	// Gets the offsets from a cell to its neighbours in a neighbourhood.
 	//
@@ -78,6 +84,14 @@ class BlockGrid : public RefCounted {
 	//
 	// Returns: true if a steward can stand in the cell.
 	bool compute_standable(int x, int y, int z) const;
+	// Gives a cell a new block type: sets its states to 0 and tells the water
+	// when the cell becomes or stops being a source. The caller holds the
+	// write lock.
+	//
+	// [param cell]: The cell.
+	// [param grid_cell]: Its data.
+	// [param type]: The new block type, different from the old one.
+	void change_type(Vector3i cell, Cell &grid_cell, int type);
 	// Recomputes the standable flags affected by a change in a box: the same
 	// columns, from clearance - 1 below the box to one above it. The caller
 	// holds the write lock.
@@ -119,7 +133,7 @@ public:
 	// Number of integer states per cell, exposed to GDScript.
 	static constexpr int CELL_STATES = STATE_COUNT;
 
-	// Creates an empty grid.
+	// Creates an empty grid with its water, empty too (get_water).
 	//
 	// [param grid_size]: Number of cells along x, y and z.
 	// [param steward_clearance]: Empty cells a steward needs from its cell up.
@@ -135,6 +149,12 @@ public:
 	//
 	// Returns: the empty cells a steward needs from its own cell upward.
 	int get_clearance() const { return clearance; }
+	// Gets the water in this grid.
+	//
+	// Returns: the water of this grid, created with it.
+	Ref<Water> get_water() const;
+	// Detaches the water, so a water kept by GDScript holds nothing.
+	~BlockGrid();
 	// Sets the clearance and recomputes every standable flag.
 	//
 	// [param steward_clearance]: Empty cells a steward needs from its cell up.
@@ -216,6 +236,77 @@ public:
 	// Returns: one highest state per cell, 0 where no neighbour holds that
 	// type, in the order of [param cells_to_check].
 	PackedInt32Array max_neighbour_state_each(const TypedArray<Vector3i> &cells_to_check, int type, int state_index, int neighbourhood) const;
+	// Finds the lowest state among the neighbours of a cell holding one block
+	// type.
+	//
+	// [param cell]: The cell.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the lowest state, or 0 if no neighbour holds that type.
+	int min_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const;
+	// Finds, for each of many cells, the lowest state among its neighbours
+	// holding one block type.
+	//
+	// [param cells_to_check]: The cells, as Vector3i.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one lowest state per cell, 0 where no neighbour holds that
+	// type, in the order of [param cells_to_check].
+	PackedInt32Array min_neighbour_state_each(const TypedArray<Vector3i> &cells_to_check, int type, int state_index, int neighbourhood) const;
+	// Adds up a state over the neighbours of a cell holding one block type.
+	//
+	// [param cell]: The cell.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the sum, 0 if no neighbour holds that type.
+	int sum_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const;
+	// Adds up, for each of many cells, a state over its neighbours holding one
+	// block type.
+	//
+	// [param cells_to_sum]: The cells, as Vector3i.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one sum per cell, in the order of [param cells_to_sum].
+	PackedInt32Array sum_neighbour_state_each(const TypedArray<Vector3i> &cells_to_sum, int type, int state_index, int neighbourhood) const;
+	// Counts the neighbours of a cell holding visible water (Water::is_visible),
+	// asking the water in this grid.
+	//
+	// [param cell]: The cell.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the number of those neighbours, 0 if the grid has no water.
+	int count_water_neighbours(Vector3i cell, int neighbourhood) const;
+	// Counts, for each of many cells, its neighbours holding visible water.
+	//
+	// [param cells_to_count]: The cells, as Vector3i.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one count per cell, in the order of [param cells_to_count].
+	PackedInt32Array count_water_neighbours_each(const TypedArray<Vector3i> &cells_to_count, int neighbourhood) const;
+	// Adds up the water in the neighbours of a cell, asking the water in this
+	// grid.
+	//
+	// [param cell]: The cell.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the units of water in those neighbours, 0 if the grid has no
+	// water.
+	double sum_neighbour_water(Vector3i cell, int neighbourhood) const;
+	// Adds up, for each of many cells, the water in its neighbours.
+	//
+	// [param cells_to_sum]: The cells, as Vector3i.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one sum in units per cell, in the order of [param cells_to_sum].
+	PackedFloat64Array sum_neighbour_water_each(const TypedArray<Vector3i> &cells_to_sum, int neighbourhood) const;
 	// Sets every cell in a box, clipped to the grid, to one block type. Cells
 	// that get a new type have their states set to 0.
 	//
@@ -236,14 +327,14 @@ public:
 	// Returns: the cells holding it, x fastest, then y, then z.
 	TypedArray<Vector3i> find_blocks(int type) const;
 	// Finds blocks of the given types with nothing on top that a steward can
-	// reach from a standable side neighbour, one level down to one up.
+	// reach from a standable side neighbour, one level down to two up.
 	//
 	// [param types]: The block types to look for.
 	//
 	// Returns: the cells of those blocks.
 	TypedArray<Vector3i> find_loose_blocks(const PackedByteArray &types) const;
 	// Finds the shortest walk from a cell to a cell with one of the targets in
-	// reach, by breadth-first search. Safe to call from a worker thread.
+	// reach (a side cell, one level down to two up), by breadth-first search. Safe to call from a worker thread.
 	//
 	// [param from]: The cell to start from.
 	// [param targets]: The target cells, as Vector3i.

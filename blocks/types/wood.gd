@@ -5,19 +5,22 @@
 ## the branches, a random number when the tree is planted: a trunk block where
 ## it is 0 grows 1 to [constant MAX_BRANCHES] branches toward random sides,
 ## each as long as the trunk above it less 1; after that it is
-## [constant NO_BRANCH]. On a branch it is [constant FIRST_BRANCH_DIRECTION]
-## minus the index of its direction in [constant Block.SIDE_OFFSETS]. The
-## random choices are seeded from the cell, so a map grows the same trees. Each
-## block tick a block with growth left grows the next block in its direction
-## (up for the trunk) if that cell is empty; the last block grows a leaf there
-## instead, with spread [constant TOP_LEAF_SPREAD] on the trunk and
-## [constant BRANCH_LEAF_SPREAD] on the branch.
+## [constant NO_BRANCH]. A branch climbs at 45 degrees: its first block is
+## beside the trunk, and from there it steps up and sideways in turn. On a
+## branch the state is [constant FIRST_BRANCH_DIRECTION] minus the index of
+## its side in [constant Block.SIDE_OFFSETS], minus
+## [constant STEP_UP_CODE] if its next step is up. The random choices are
+## seeded from the cell, so a map grows the same trees. Each block tick a
+## block with growth left grows the next block in its direction (up for the
+## trunk) if that cell is empty; the last block grows a leaf there instead,
+## with spread [constant TOP_LEAF_SPREAD] on the trunk and
+## [constant BRANCH_LEAF_SPREAD] on a branch.
 class_name WoodBlock
 extends Block
 
 ## Grid state holding the blocks still to grow after this one.
 const GROWTH_STATE := 0
-## Grid state holding the trunk's blocks until the branch, or a branch's direction.
+## Grid state holding the trunk's blocks until the branch, or a branch's side and next step.
 const BRANCH_STATE := 1
 ## Blocks a trunk grows after its first block, so its top is 6 above the ground.
 const TRUNK_GROWTH := 5
@@ -27,8 +30,11 @@ const MIN_TRUNK_BRANCH := 1
 const MAX_BRANCHES := 4
 ## Branch state of a trunk block that has branched or is above the branch.
 const NO_BRANCH := -1
-## Branch state of a branch toward the first of [constant Block.SIDE_OFFSETS].
+## Branch state of a branch toward the first of [constant Block.SIDE_OFFSETS],
+## stepping sideways next.
 const FIRST_BRANCH_DIRECTION := -2
+## Taken off a branch state when the branch steps up next.
+const STEP_UP_CODE := 4
 ## Spread of the leaf at the top of the trunk.
 const TOP_LEAF_SPREAD := 3
 ## Spread of the leaf at the end of the branch.
@@ -91,21 +97,24 @@ func update(cells: Array[Vector3i], rules: BlockRules) -> bool:
 ## Returns: True if a block grew.
 func _grow_line(cell: Vector3i, growth: int, branch: int, rules: BlockRules) -> bool:
 	var is_branch := branch < NO_BRANCH
-	var next := cell + (SIDE_OFFSETS[FIRST_BRANCH_DIRECTION - branch] if is_branch else UP)
+	var branch_code := FIRST_BRANCH_DIRECTION - branch
+	var steps_up := not is_branch or branch_code >= STEP_UP_CODE
+	var side_index := branch_code % STEP_UP_CODE
+	var next := cell + (UP if steps_up else SIDE_OFFSETS[side_index])
 	if not rules.grid.contains(next) or rules.grid.get_block(next) != BlockType.EMPTY:
 		return false
 	if growth == 0:
 		LeafBlock.grow(next, BRANCH_LEAF_SPREAD if is_branch else TOP_LEAF_SPREAD, rules)
 	elif is_branch:
-		_grow_wood(next, growth - 1, branch, rules)
+		_grow_wood(next, growth - 1, FIRST_BRANCH_DIRECTION - side_index - (0 if steps_up else STEP_UP_CODE), rules)
 	else:
 		_grow_wood(next, growth - 1, branch - 1 if branch > 0 else NO_BRANCH, rules)
 	return true
 
 
 ## Starts 1 to [constant MAX_BRANCHES] branches from a trunk block toward
-## random different sides, each as long as the trunk above the block less 1,
-## and marks the block branched.
+## random different sides, each as long as the trunk above the block less 1
+## and stepping up next, and marks the block branched.
 ##
 ## [param cell]: The trunk block.
 ## [param growth]: Its blocks still to grow.
@@ -128,7 +137,7 @@ func _grow_branches(cell: Vector3i, growth: int, rules: BlockRules) -> bool:
 	for direction_index in direction_indices.slice(0, rng.randi_range(1, MAX_BRANCHES)):
 		var first: Vector3i = cell + SIDE_OFFSETS[direction_index]
 		if rules.grid.contains(first) and rules.grid.get_block(first) == BlockType.EMPTY:
-			_grow_wood(first, branch_length - 1, FIRST_BRANCH_DIRECTION - direction_index, rules)
+			_grow_wood(first, branch_length - 1, FIRST_BRANCH_DIRECTION - direction_index - STEP_UP_CODE, rules)
 			changed = true
 	return changed
 

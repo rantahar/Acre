@@ -4,10 +4,16 @@
 (`acre_native.gdextension`). It holds the map data that whole-map loops run
 over, where GDScript is too slow: the block grid (`BlockGrid`), with each cell's
 block type, its integer states and whether a steward can stand in it,
-neighbour counts per type, the scans for blocks of a type and for loose
+neighbour queries (counts per type; the highest, lowest and summed state over
+neighbours of a type; and, asking the grid's `Water`, the number of
+neighbours holding visible water and their water summed), the scans for blocks of a type and for loose
 blocks, and the breadth-first path search, which stewards run on worker
 threads; and the water (`Water`), the amount of water in each cell and its
-flows by pressure, updated every tick. Both are created from GDScript with their static `create`.
+flows by pressure, updated every tick. GDScript creates the grid with
+`BlockGrid.create`; the grid creates its water with it and owns it
+(`get_water`). The grid tells its water when a cell becomes or stops being a
+source block. The water points back to the grid without keeping it alive, and
+a water kept after its grid is freed finds no cells.
 
 Build, from the project root (the C++ compiler and scons come from pixi):
 

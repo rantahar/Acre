@@ -40,7 +40,7 @@ func _init() -> void:
 	generator.map_seed = MAP_SEED
 	_grid = generator.generate()
 	_grid.clearance = Steward.CLEARANCE
-	_water = Water.create(_grid)
+	_water = _grid.get_water()
 	_renderer = BlockRenderer.new()
 	root.add_child(_renderer)
 	_renderer.show_grid(_grid)

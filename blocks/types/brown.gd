@@ -19,13 +19,13 @@ func _init() -> void:
 ##
 ## Returns: True if any block turned green.
 func update(cells: Array[Vector3i], rules: BlockRules) -> bool:
-	var touching_cells := find_cells_touching_water(rules.water)
+	var touching_counts := rules.grid.count_water_neighbours_each(cells, BlockGrid.FACE_NEIGHBOURS)
 	var neighbour_levels := find_neighbour_groundwater(cells, rules.grid)
 	var waterings := rules.grid.get_state_each(cells, WATERING_STATE)
 	var changed := false
 	for i in cells.size():
 		var cell := cells[i]
-		var groundwater := next_groundwater(0, neighbour_levels[i], touching_cells.has(cell), waterings[i] > 0)
+		var groundwater := next_groundwater(0, neighbour_levels[i], touching_counts[i] > 0, waterings[i] > 0)
 		if groundwater > 0:
 			rules.grid.set_block(cell, BlockType.GREEN)
 			rules.grid.set_state(cell, GROUNDWATER_STATE, groundwater)

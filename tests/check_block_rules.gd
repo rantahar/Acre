@@ -63,7 +63,7 @@ func _check_wet_brown() -> void:
 	var soil := Vector3i(2, 2, 1)
 	var puddle := Vector3i(3, 2, 1)
 	grid.set_block(soil, BlockType.BROWN)
-	var water := Water.create(grid)
+	var water := grid.get_water()
 	water.add(puddle, 50.0)
 	var rules := BlockRules.new(grid, water)
 	var changed := rules.update()
@@ -82,7 +82,7 @@ func _check_dry_green() -> void:
 	var plant := Vector3i(2, 2, 1)
 	grid.set_block(plant, BlockType.GREEN)
 	grid.set_state(plant, SoilBlock.GROUNDWATER_STATE, SoilBlock.RIVERSIDE_GROUNDWATER)
-	var rules := BlockRules.new(grid, Water.create(grid))
+	var rules := BlockRules.new(grid, grid.get_water())
 	for t in SoilBlock.RIVERSIDE_GROUNDWATER - 1:
 		rules.update()
 	_expect(grid.get_block(plant) == BlockType.GREEN and grid.get_state(plant, SoilBlock.GROUNDWATER_STATE) == 1, "dry green lasts %d updates, down to 1" % (SoilBlock.RIVERSIDE_GROUNDWATER - 1))
@@ -96,7 +96,7 @@ func _check_wet_green() -> void:
 	var plant := Vector3i(2, 2, 1)
 	var puddle := Vector3i(3, 2, 1)
 	grid.set_block(plant, BlockType.BROWN)
-	var water := Water.create(grid)
+	var water := grid.get_water()
 	water.add(puddle, 100.0)
 	var rules := BlockRules.new(grid, water)
 	for t in 30:
@@ -113,7 +113,7 @@ func _check_green_band() -> void:
 	var grid := _floor_grid(Vector3i(strip_length + 1, 1, 3))
 	var puddle := Vector3i(0, 0, 1)
 	grid.fill_box(Vector3i(1, 0, 1), Vector3i(strip_length + 1, 1, 2), BlockType.BROWN)
-	var water := Water.create(grid)
+	var water := grid.get_water()
 	var rules := BlockRules.new(grid, water)
 	for t in 60:
 		water.add(puddle, 100.0 - water.get_amount(puddle))
@@ -164,7 +164,7 @@ func _check_water_bundle() -> void:
 	var soil := Vector3i(1, 0, 1)
 	grid.fill_box(Vector3i(0, 0, 1), Vector3i(5, 1, 2), BlockType.BROWN)
 	grid.set_block(soil + Vector3i(0, 0, 1), BlockType.WATER_BUNDLE)
-	var rules := BlockRules.new(grid, Water.create(grid))
+	var rules := BlockRules.new(grid, grid.get_water())
 	rules.update()
 	_expect(grid.get_block(soil + Vector3i(0, 0, 1)) == BlockType.EMPTY, "water bundle soaks in")
 	_expect(grid.get_state(soil, SoilBlock.WATERING_STATE) == SoilBlock.WATERING_TICKS, "soil watered for %d ticks" % SoilBlock.WATERING_TICKS)
@@ -184,7 +184,7 @@ func _check_bundle_off_soil() -> void:
 	var grid := _floor_grid(GRID_SIZE)
 	var bundle := Vector3i(2, 2, 1)
 	grid.set_block(bundle, BlockType.WATER_BUNDLE)
-	var water := Water.create(grid)
+	var water := grid.get_water()
 	BlockRules.new(grid, water).update()
 	_expect(grid.get_block(bundle) == BlockType.EMPTY and is_equal_approx(water.get_amount(bundle), WaterBundleBlock.WATER_UNITS), "water bundle on stone becomes water (%.1f units)" % water.get_amount(bundle))
 
@@ -196,7 +196,7 @@ func _check_bushes() -> void:
 	var grid := _floor_grid(Vector3i(7, 7, 4))
 	grid.fill_box(Vector3i(0, 0, 1), Vector3i(7, 7, 3), BlockType.BROWN)
 	grid.fill_box(Vector3i(2, 2, 2), Vector3i(5, 5, 3), BlockType.EMPTY)
-	var water := Water.create(grid)
+	var water := grid.get_water()
 	for y in range(2, 5):
 		for x in range(2, 5):
 			water.add(Vector3i(x, y, 2), 100.0)
@@ -212,13 +212,14 @@ func _check_bushes() -> void:
 
 ## A water bundle on flat soil plants a tree: a trunk of 6 wood blocks with
 ## leaves on top, and 1 to 4 branches from one trunk block, each as long as
-## the trunk above that block less 1.
+## the trunk above that block less 1 and climbing: all its blocks but the
+## first, which is beside the trunk, are above the branch point.
 func _check_tree() -> void:
 	var grid := _floor_grid(Vector3i(11, 11, 12))
 	grid.fill_box(Vector3i(0, 0, 1), Vector3i(11, 11, 2), BlockType.BROWN)
 	var base := Vector3i(5, 5, 2)
 	grid.set_block(base, BlockType.WATER_BUNDLE)
-	var rules := BlockRules.new(grid, Water.create(grid))
+	var rules := BlockRules.new(grid, grid.get_water())
 	for t in 30:
 		rules.update()
 	var trunk_height := 0
@@ -229,10 +230,15 @@ func _check_tree() -> void:
 	var branch_count := 0
 	for z in trunk_height:
 		var side_wood := grid.count_neighbours(base + Vector3i(0, 0, z), BlockType.WOOD, BlockGrid.SIDE_NEIGHBOURS)
-		if side_wood > 0:
+		if side_wood > 0 and branch_height < 0:
 			branch_height = z
 			branch_count = side_wood
 	var branch_length := trunk_height - branch_height - 2
+	var raised_wood := 0
+	for wood_cell in grid.find_blocks(BlockType.WOOD):
+		if Vector2i(wood_cell.x, wood_cell.y) != Vector2i(base.x, base.y) and wood_cell.z > base.z + branch_height:
+			raised_wood += 1
+	_expect(raised_wood == branch_count * (branch_length - 1), "branches climb: %d of their blocks above the branch point" % raised_wood)
 	_expect(trunk_height == WoodBlock.TRUNK_GROWTH + 1, "trunk %d blocks high" % trunk_height)
 	_expect(branch_count >= 1 and branch_count <= WoodBlock.MAX_BRANCHES and wood_count == trunk_height + branch_count * branch_length, "%d branches of %d from trunk block %d (%d wood in all)" % [branch_count, branch_length, branch_height + 1, wood_count])
 	_expect(grid.get_block(base + Vector3i(0, 0, trunk_height)) == BlockType.LEAF and grid.find_blocks(BlockType.LEAF).size() > 10, "leaves on the trunk (%d leaves in all)" % grid.find_blocks(BlockType.LEAF).size())

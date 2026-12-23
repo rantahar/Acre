@@ -38,8 +38,11 @@ namespace godot {
 class Water : public RefCounted {
 	GDCLASS(Water, RefCounted)
 
-	// The world the water flows in.
-	Ref<BlockGrid> world;
+	// The grid the water flows in, or null once the grid is freed. Not owned:
+	// the grid owns its water.
+	BlockGrid *world = nullptr;
+	// The grid's size, kept for indexing.
+	Vector3i size;
 	// Units of water per cell, x fastest, then y, then z.
 	std::vector<double> amounts;
 	// Six flows per cell, one per DIRECTIONS entry; 0 for cells without flows.
@@ -60,6 +63,12 @@ class Water : public RefCounted {
 	//
 	// Returns: the index of the cell.
 	int64_t index(Vector3i cell) const;
+	// Checks whether a cell is inside the grid.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: true if the grid is still there and holds the cell.
+	bool contains(Vector3i cell) const { return world != nullptr && world->contains(cell); }
 	// Computes the cell at an index.
 	//
 	// [param cell_index]: An index into `amounts`.
@@ -125,12 +134,25 @@ public:
 	// Units a cell needs to be drawn as water.
 	static constexpr int VISIBLE_AMOUNT = 1;
 
-	// Creates the water for a grid. The grid's source blocks become sources.
+	// Block type of a source block (BlockType.SOURCE in GDScript).
+	static constexpr int SOURCE_BLOCK = 5;
+
+	// Creates the water of a grid; called by BlockGrid::create only, which
+	// owns the water.
 	//
-	// [param grid]: The grid the water flows in.
+	// [param grid]: The grid the water flows in, still empty.
 	//
-	// Returns: the new water, with no water in it.
-	static Ref<Water> create(const Ref<BlockGrid> &grid);
+	// Returns: the new water, with no water and no sources in it.
+	static Ref<Water> create_for(BlockGrid *grid);
+	// Makes a cell a source or stops it being one; called by the grid when a
+	// cell becomes or stops being a source block.
+	//
+	// [param cell]: The cell, inside the grid.
+	// [param is_source]: Whether it is now a source.
+	void set_source(Vector3i cell, bool is_source);
+	// Forgets the grid; called by the grid when it is freed. Cell lookups then
+	// find no cell (0 water) and ticks do nothing.
+	void detach_grid() { world = nullptr; }
 
 	// Gets the water in a cell.
 	//

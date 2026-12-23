@@ -3,7 +3,7 @@
 extends Node3D
 
 ## Grid size in blocks, z up.
-const MAP_SIZE := Vector3i(64, 64, 16)
+const MAP_SIZE := Vector3i(64, 64, 80)
 ## Map seed; -1 makes a new random map on every run.
 const MAP_SEED := -1
 ## Map kind, a TerrainGenerator.Kind value; -1 picks one from the seed.
@@ -36,7 +36,7 @@ func _ready() -> void:
 	print("Map seed: %d" % generator.map_seed)
 	_grid = generator.generate()
 	_renderer.show_grid(_grid)
-	_water = Water.create(_grid)
+	_water = _grid.get_water()
 	_rules = BlockRules.new(_grid, _water)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))

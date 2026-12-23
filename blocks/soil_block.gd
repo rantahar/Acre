@@ -70,15 +70,3 @@ func next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_
 		level = maxi(level, WATERED_GROUNDWATER)
 	return level
 
-
-## Finds the cells that touch visible water through a face.
-##
-## [param water]: The water.
-##
-## Returns: Those cells, as keys.
-func find_cells_touching_water(water: Water) -> Dictionary:
-	var touching_cells := {}
-	for wet_cell in water.visible_cells():
-		for offset in FACE_OFFSETS:
-			touching_cells[wet_cell + offset] = true
-	return touching_cells

@@ -28,8 +28,6 @@ static constexpr double MIN_FLOW = 0.01;
 static constexpr double MAX_FLOW = 12.5;
 // Block type of an empty cell (BlockType.EMPTY).
 static constexpr int EMPTY_BLOCK = 0;
-// Block type of a water source (BlockType.SOURCE).
-static constexpr int SOURCE_BLOCK = 5;
 // Number of neighbours, and of flows, per cell.
 static constexpr int DIRECTION_COUNT = 6;
 // The six neighbour directions, in the order of each cell's flows.
@@ -39,7 +37,6 @@ static const Vector3i DIRECTIONS[DIRECTION_COUNT] = {
 };
 
 void Water::_bind_methods() {
-	ClassDB::bind_static_method("Water", D_METHOD("create", "grid"), &Water::create);
 	ClassDB::bind_method(D_METHOD("get_amount", "cell"), &Water::get_amount);
 	ClassDB::bind_method(D_METHOD("is_wet", "cell"), &Water::is_wet);
 	ClassDB::bind_method(D_METHOD("is_visible", "cell"), &Water::is_visible);
@@ -57,34 +54,33 @@ void Water::_bind_methods() {
 	BIND_CONSTANT(VISIBLE_AMOUNT);
 }
 
-Ref<Water> Water::create(const Ref<BlockGrid> &grid) {
+Ref<Water> Water::create_for(BlockGrid *grid) {
 	Ref<Water> water;
 	water.instantiate();
 	water->world = grid;
-	Vector3i size = grid->get_size();
-	size_t cell_count = size_t(size.x) * size.y * size.z;
+	water->size = grid->get_size();
+	size_t cell_count = size_t(water->size.x) * water->size.y * water->size.z;
 	water->amounts.assign(cell_count, 0.0);
 	water->flows.assign(cell_count * DIRECTION_COUNT, 0.0f);
 	water->wet_flags.assign(cell_count, 0);
-	for (int z = 0; z < size.z; z++) {
-		for (int y = 0; y < size.y; y++) {
-			for (int x = 0; x < size.x; x++) {
-				if (grid->get_block(Vector3i(x, y, z)) == SOURCE_BLOCK) {
-					water->sources.push_back(water->index(Vector3i(x, y, z)));
-				}
-			}
-		}
-	}
 	return water;
 }
 
+void Water::set_source(Vector3i cell, bool is_source) {
+	int64_t cell_index = index(cell);
+	auto found = std::find(sources.begin(), sources.end(), cell_index);
+	if (is_source && found == sources.end()) {
+		sources.push_back(cell_index);
+	} else if (!is_source && found != sources.end()) {
+		sources.erase(found);
+	}
+}
+
 int64_t Water::index(Vector3i cell) const {
-	Vector3i size = world->get_size();
 	return (int64_t(cell.z) * size.y + cell.y) * size.x + cell.x;
 }
 
 Vector3i Water::cell_at(int64_t cell_index) const {
-	Vector3i size = world->get_size();
 	int64_t layer_size = int64_t(size.x) * size.y;
 	return Vector3i(int(cell_index % size.x), int(cell_index / size.x % size.y), int(cell_index / layer_size));
 }
@@ -99,11 +95,11 @@ double Water::pressure_per_unit(double units) {
 }
 
 double Water::get_amount(Vector3i cell) const {
-	return world->contains(cell) ? amounts[index(cell)] : 0.0;
+	return contains(cell) ? amounts[index(cell)] : 0.0;
 }
 
 bool Water::is_wet(Vector3i cell) const {
-	return world->contains(cell) && wet_flags[index(cell)];
+	return contains(cell) && wet_flags[index(cell)];
 }
 
 bool Water::is_visible(Vector3i cell) const {
@@ -115,7 +111,7 @@ double Water::get_pressure(Vector3i cell) const {
 }
 
 double Water::get_flow(Vector3i cell, Vector3i direction) const {
-	if (!world->contains(cell)) {
+	if (!contains(cell)) {
 		return 0.0;
 	}
 	for (int direction_index = 0; direction_index < DIRECTION_COUNT; direction_index++) {
@@ -135,7 +131,7 @@ void Water::add(Vector3i cell, double units) {
 
 double Water::take(Vector3i cell, double units) {
 	double taken = std::min(units, get_amount(cell));
-	if (world->contains(cell)) {
+	if (contains(cell)) {
 		set_amount(index(cell), get_amount(cell) - taken);
 	}
 	return taken;
@@ -147,7 +143,7 @@ double Water::displace_up(Vector3i cell) {
 	Vector3i above = cell + Vector3i(0, 0, 1);
 	while (moving_units >= MIN_AMOUNT) {
 		if (!holds_water(above)) {
-			if (below == cell || !world->contains(above)) {
+			if (below == cell || !contains(above)) {
 				return moving_units;
 			}
 			add(below, moving_units);
@@ -181,7 +177,7 @@ TypedArray<Vector3i> Water::visible_cells() const {
 }
 
 bool Water::holds_water(Vector3i cell) const {
-	if (!world->contains(cell)) {
+	if (!contains(cell)) {
 		return false;
 	}
 	int type = world->get_block(cell);
@@ -189,7 +185,7 @@ bool Water::holds_water(Vector3i cell) const {
 }
 
 bool Water::is_open(Vector3i cell) const {
-	if (world->contains(cell)) {
+	if (contains(cell)) {
 		return holds_water(cell);
 	}
 	return cell.z >= 0;
@@ -214,6 +210,9 @@ void Water::set_amount(int64_t cell_index, double units) {
 }
 
 void Water::tick() {
+	if (world == nullptr) {
+		return;
+	}
 	for (int64_t source : sources) {
 		double room = SOURCE_MAX_PRESSURE - pressure_of(amounts[source]);
 		if (room > 0.0) {
@@ -272,7 +271,7 @@ void Water::move_water() {
 			Vector3i target = cell + DIRECTIONS[direction_index];
 			amounts[cell_index] -= moved;
 			// Water flowing off the map is lost.
-			if (world->contains(target)) {
+			if (contains(target)) {
 				int64_t target_index = index(target);
 				set_wet_amount(target_index, amounts[target_index] + moved);
 			}
