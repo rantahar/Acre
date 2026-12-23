@@ -21,7 +21,7 @@ func _init() -> void:
 		Vector3(1.0, BlockTypeScript.BLOCK_HEIGHT, 1.0)
 	)
 	var want := expected.surface_get_arrays(0)
-	for type in BlockTypeScript.NAMES:
+	for type in BlockTypeScript.drawable_types():
 		_check(type, want)
 	print("block meshes: %s" % ("ok" if _failures == 0 else "%d failures" % _failures))
 	quit(1 if _failures > 0 else 0)
@@ -51,7 +51,7 @@ func _check(type: int, want: Array) -> void:
 	var material := mesh.surface_get_material(0) as StandardMaterial3D
 	if material == null:
 		_fail(path, "no StandardMaterial3D")
-	elif not material.albedo_color.is_equal_approx(BlockTypeScript.COLORS[type]):
+	elif not material.albedo_color.is_equal_approx(BlockTypeScript.block(type).color):
 		_fail(path, "colour %s" % material.albedo_color)
 
 

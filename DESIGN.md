@@ -16,12 +16,16 @@ Simulation set in the Acres (world: `claude/solarpunk-world.md`). Design notes l
 
 ## Block rules (first set)
 - Brown (soil) + water → green (plant)
-- [Claude Opus 5.5] Current rules (native/src/block_rules.h, run every tick before the water; tests/check_block_rules.gd):
-  - A block touches water when a face neighbour holds visible water (at least 1 unit)
-  - Brown touching water takes 10 units from that water cell and turns green
-  - Green not touching water for 1 minute (480 ticks) turns brown. The generated map's green dries out too, except along water
-  - An empty cell in the middle of a ring of 8 white blocks on its layer gets a white block after 5 seconds (40 ticks); water in it is lost
-- [Claude Opus 5.5] Planned structure: one GDScript class per block type in blocks/, holding that type's rules readably. Every cell will have rules, so a per-cell GDScript update may be too slow; one option is that each class's update runs over all blocks of its type in C++. Block updates only need to run about once per second, not every water tick
+- [Claude Opus 5.5] Block types are GDScript classes, one per type in blocks/types/ (a Block subclass with name, colour and rules); BlockType lists them. BlockRules (blocks/block_rules.gd) runs a block tick once per second: it finds the blocks of each type with rules (BlockGrid.find_blocks, C++), then each type updates all its blocks. Soil keeps its groundwater level in its grid state. If the rules grow too slow, a type's update over all its blocks can move to C++. tests/check_block_rules.gd
+- [Claude Opus 5.5] Current rules, only green and brown have any. Both are soil blocks (blocks/soil_block.gd) holding a groundwater level in grid state 0: the groundwater elevation from the river, falling by 1 per block of distance and spreading at most one block per block tick (a distance field, chosen because it gives the wanted band by definition and runs fast):
+  - Each block tick a soil block's level becomes the highest of: its own - 1; its highest green side neighbour's - 1 and its green neighbour below's - 1 (moving sideways or up loses 1); its green neighbour above's (moving down loses nothing); and 9 if a face neighbour holds visible water. Brown with a level above 0 turns green; green at 0 or below turns brown. The neighbour levels come from BlockGrid.max_neighbour_state_each (C++) over the side, above and below neighbourhoods
+  - So on flat ground green reaches 9 blocks from water (9, 8, ... 1), the dirt below green is green at the same level, and a block away from water dries in 9 seconds
+  - Each block tick every water cell touching soil (brown or green) loses 1 unit
+  - The generated map has no green; green grows from the water. A placed green holds nothing (a carried block keeps only its type)
+  - One block update takes 10-20 ms on a 64 x 64 x 16 map with ~1 800 green blocks
+  - Water budget: nearly every river cell touches soil, so the river loses about 1 unit a second per cell, about the source's 80 units a second at ~80 cells; on seeds 1, 3 and 11 the river does not reach the map edge in 4 minutes
+- [Claude Opus 5.5] Real soil physics, for later rules: soil water moves by capillary suction and gravity (Richards equation), a strongly nonlinear diffusion: wet soil conducts hundreds to millions of times better than dry, so water moves as a sharp wetting front. Capillary spreading alone reaches decimetres to about a metre before evaporation and plants (a few mm a day) dry it. Wide green bands along rivers come from groundwater: the river feeds a water table sloping away from it, and plants are green where their roots reach it, so green follows height above the water table more than distance from the river. Options: a water table per column, spreading from water and set by terrain (green valleys, dry ridges, digging and dams change what grows); nonlinear diffusion with fine units (a sharp, conserved band edge); proportional evaporation with fine units (exponential fall-off, width about sqrt(D / k))
+- [Claude Opus 5.5] Planned: ground being green needs a more complicated rule than neighbours only. Containers that hold a liquid, and pipes (for example bamboo). Today all blocks are solid and all liquid is water
 - [Claude Opus 5.5] These are too simple for the long run. The game lives on many interesting combinations, and on many recipe-like rules for things that can be built. Patterns of dirt types grow different trees. A forest floor (if the map starts as a forest) grows trees, but only a couple of kinds; interesting trees need cultivation
 - Water enters from the map boundary at specific boundary slices
 - Water cannot just flow out the edge unless there is an aquifer
@@ -71,7 +75,7 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 - Falling is the downward flow: no free-fall step. Water pours down as a stream, its front moving at most one cell per tick. Bouncing is physical; friction (5% of each flow per tick) turns it into heat so that drops bounce and pools settle
 - 8 ticks per second; sources do not block: water appears in the source cell itself, 10 units per tick (0.8 blocks per second), while the pressure there is below 330. Water flowing away keeps the source's pressure low while filling, so the source overshoots a little and never takes the excess back; 330 fills a closed 5 x 5 pool 4 blocks deep (bottom pressure 400). The coarse step is on purpose; the overshoot depends a little on the basin
 - Rain falls as a solid water block that becomes water when it touches a block below
-- [Claude Opus 5.5] Placing a block (BlockType.place, used by stewards and the white ring) moves the water in the cell and the water column above it up by one cell (Water.displace_up). Under a block the top water cell keeps the extra, compressed; water with no room above (a block right above, or the top of the map) is lost
+- [Claude Opus 5.5] Placing a block (BlockType.place, used by stewards) moves the water in the cell and the water column above it up by one cell (Water.displace_up). Under a block the top water cell keeps the extra, compressed; water with no room above (a block right above, or the top of the map) is lost
 - Water is C++ (native/src/water.h), like the grid: one tick on the river map takes about 0.05 ms (1.9 ms in GDScript). tests/check_water.gd checks settling, falling, a U-tube, a filling pool, a channel and the generated river
 - History: a stored water direction, then whole blocks (dithered); vertical momentum without damping bounced; pressure as the water above a cell could not pass a tunnel, so a U-tube never levelled; a pressure field averaged from neighbours was not tied to the amounts, so compression depended on how water arrived; pressure differences times a fixed share were unstable in compressed water
 - Weight on a floor held up from the side has a direction, so this pressure model does not cover building stability
@@ -94,6 +98,16 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 - [Claude Opus 5.5] The grid is C++ (native/, a GDExtension): each cell holds its block type (0 empty) and whether a steward can stand there, recomputed from the neighbours after every change. Whole-map loops (target scans, path search: outward from the steward to the first target found) live there; GDScript calls cost ~0.5 µs, C++ ~0.02 µs. A search over the whole map takes ~0.3 ms. Stewards think (search) on worker threads; the grid has a read/write lock for that. On the web build (no threads) the search runs on the main thread inside WorkerThreadPool.add_task
 - [Claude Opus 5.5] Grid and drawn blocks must agree. A picked-up block leaves the grid (the cell is empty; the steward and carried block are not recorded) and is recorded again when placed. Moving blocks (not built yet) reserve both cells until done; a moving block cannot be picked up; on arrival the block is recorded and the reservation released. tests/check_grid_consistency.gd checks the drawing against the grid and that blocks are only moved
 
+## Architecture: data, rules and display apart
+[Claude Opus 5.5]
+
+The game keeps its state as data, its dynamics as rules over that data, and drawing as a view of it, instead of the usual Godot way of one node per object with its own display.
+- Data: one grid, stored as per-cell arrays, separate per kind of data where that is simpler or faster (no single array of structures). BlockGrid holds each cell's block type (0 empty), its integer states (BlockGrid.CELL_STATES of them, now 1; their meaning depends on the block type, and all are 0 when the type changes) and whether a steward can stand there; Water holds each cell's water and flows in its own arrays. All data about a block lives on the grid; there is no object per block
+- Neighbour counts per type are the basic building block of rules: BlockGrid.count_neighbours (one cell) and count_neighbours_each (many cells), over the 6 face neighbours, the 8 on the cell's layer, or all 26. Values needed only within one sweep stay local to it
+- Rules: Water.tick moves water; each block type's class (blocks/types/) updates all blocks of its type in a block tick. There is one Block object per type, not per block: it describes the type and holds its rules. Block types keep no data about blocks
+- Display: BlockRenderer and WaterRenderer draw the data; nothing in the data or rules calls them. main.gd connects them, so the simulation also runs without drawing (as in the tests)
+- Why: a map of tens of thousands of blocks would be as many nodes, rules would have to work across nodes, and the C++ scans (paths, water, finding blocks) need plain arrays
+
 ## Engine and builds
 [Claude Opus 5.5]
 
@@ -106,7 +120,7 @@ Blocky water moving as whole blocks dithers, so water is simulated as amounts pe
 
 Planned, not implemented: the player marks cells, stewards do the work.
 - Mark a block placement: the steward places a white block (basic concrete)
-- [Claude Opus 5.5] White supply: the generated map has a 3 x 3 white area in the middle of one side of the plot, off the river (TerrainGenerator.supply_centre). The ring rule refills its middle within 5 seconds, so white blocks are free for now. It will later become the store; a UBI means something is generated anyway
+- [Claude Opus 5.5] White supply: the generated map has a 3 x 3 white area in the middle of one side of the plot, off the river (TerrainGenerator.supply_centre). It does not refill yet (the ring rule that refilled its middle was dropped when the block rules moved to GDScript); white blocks are meant to be free for now. It will later become the store; a UBI means something is generated anyway
 - Mark blocks for removal: the steward takes them away
 - Mark storage space: where stewards keep blocks (removed blocks go there)
 

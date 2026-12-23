@@ -8,14 +8,18 @@ const MAP_SIZE := Vector3i(64, 64, 16)
 const MAP_SEED := -1
 ## Map kind, a TerrainGenerator.Kind value; -1 picks one from the seed.
 const MAP_KIND := -1
-## Real time per simulation tick, in seconds.
+## Real time per water tick, in seconds.
 const TICK_SECONDS := 0.125
+## Real time per block tick, in seconds.
+const BLOCK_TICK_SECONDS := 1.0
 
 var _grid: BlockGrid
 var _water: Water
 var _rules: BlockRules
-## Real time since the last tick, in seconds.
+## Real time since the last water tick, in seconds.
 var _since_tick := 0.0
+## Real time since the last block tick, in seconds.
+var _since_block_tick := 0.0
 
 @onready var _renderer: BlockRenderer = $BlockRenderer
 @onready var _water_renderer: WaterRenderer = $WaterRenderer
@@ -33,22 +37,26 @@ func _ready() -> void:
 	_grid = generator.generate()
 	_renderer.show_grid(_grid)
 	_water = Water.create(_grid)
-	_rules = BlockRules.create(_grid, _water)
+	_rules = BlockRules.new(_grid, _water)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
 	_add_steward(Vector2i(centre.x, centre.y))
 
 
-## Runs at most one tick per frame, every [constant TICK_SECONDS]: the block
-## rules, then the water. Redraws the water, and the blocks if any changed.
+## Runs at most one block tick per frame, every [constant BLOCK_TICK_SECONDS],
+## and redraws the blocks if any changed; then at most one water tick, every
+## [constant TICK_SECONDS], and redraws the water.
 ##
 ## [param delta]: Seconds since the last frame.
 func _process(delta: float) -> void:
+	_since_block_tick += delta
+	if _since_block_tick >= BLOCK_TICK_SECONDS:
+		_since_block_tick = fmod(_since_block_tick, BLOCK_TICK_SECONDS)
+		if _rules.update():
+			_renderer.show_grid(_grid)
 	_since_tick += delta
 	if _since_tick >= TICK_SECONDS:
 		_since_tick = fmod(_since_tick, TICK_SECONDS)
-		if _rules.tick():
-			_renderer.show_grid(_grid)
 		_water.tick()
 		_water_renderer.show_water(_water, _grid)
 

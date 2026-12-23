@@ -94,7 +94,7 @@ func _make_layer(type: int, cells: Array) -> MultiMeshInstance3D:
 	for i in cells.size():
 		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, to_world(cells[i])))
 	var layer := MultiMeshInstance3D.new()
-	layer.name = BlockType.NAMES[type]
+	layer.name = BlockType.block(type).block_name
 	layer.set_meta("block_type", type)
 	layer.set_meta("cells", cells)
 	layer.multimesh = multimesh

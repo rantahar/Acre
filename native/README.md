@@ -3,12 +3,11 @@
 [Claude Opus 5.5] C++ code loaded by Godot as a GDExtension
 (`acre_native.gdextension`). It holds the map data that whole-map loops run
 over, where GDScript is too slow: the block grid (`BlockGrid`), with each cell's
-block type and whether a steward can stand in it, the scan for loose blocks,
-and the A* path search, which stewards run on worker threads; and the water
-(`Water`), the amount of water in each cell and its flows by pressure, updated
-every tick; and the block rules (`BlockRules`), blocks changing by what they
-touch, applied to every cell every tick. All are created from GDScript with
-their static `create`.
+block type, its integer states and whether a steward can stand in it,
+neighbour counts per type, the scans for blocks of a type and for loose
+blocks, and the breadth-first path search, which stewards run on worker
+threads; and the water (`Water`), the amount of water in each cell and its
+flows by pressure, updated every tick. Both are created from GDScript with their static `create`.
 
 Build, from the project root (the C++ compiler and scons come from pixi):
 

@@ -12,10 +12,10 @@ const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
 ## Builds and saves every mesh, then quits.
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(BlockTypeScript.MESH_DIR)
-	for type in BlockTypeScript.NAMES:
+	for type in BlockTypeScript.drawable_types():
 		var mesh: ArrayMesh = RoundedBlockScript.build(Vector3(1.0, BlockTypeScript.BLOCK_HEIGHT, 1.0))
 		var material := StandardMaterial3D.new()
-		material.albedo_color = BlockTypeScript.COLORS[type]
+		material.albedo_color = BlockTypeScript.block(type).color
 		material.roughness = 0.7
 		mesh.surface_set_material(0, material)
 		var path: String = BlockTypeScript.mesh_path(type)

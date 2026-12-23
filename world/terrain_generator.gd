@@ -1,11 +1,11 @@
 ## Terrain generator: random starting maps of a few realistic kinds.
 ##
-## A map is built as layer maps of per-column thickness: rock, dirt on the
-## rock, and one layer of green on columns with dirt. A river is carved from a
-## source on the highest point to the map edge, then the layers become blocks,
-## loose rocks and bushes are scattered off the river bed, and a 3 x 3 white
-## supply area is put on one side. The same seed and settings give the same
-## map.
+## A map is built as layer maps of per-column thickness: rock, and dirt on the
+## rock, with one more layer on columns that have dirt. A river is carved from
+## a source on the highest point to the map edge, then the layers become
+## blocks, loose rocks are scattered off the river bed, and a 3 x 3 white
+## supply area is put on one side. There is no green; it grows from the water.
+## The same seed and settings give the same map.
 class_name TerrainGenerator
 extends RefCounted
 
@@ -39,7 +39,7 @@ var noise_frequency := 0.05
 var cliff_chance := 0.25
 ## Height of the cliff step in blocks.
 var cliff_height := 3
-## Most dirt layers on a column.
+## Most dirt layers settled on a column; a column with dirt gets one more.
 var dirt_layers := 2
 ## Steepest step dirt stays on.
 var dirt_max_step := 2
@@ -49,8 +49,6 @@ var source_inset := 10
 var river_depth := 2
 ## Chance per column of a loose rock on the surface.
 var rock_chance := 0.01
-## Chance per vegetated column of a bush.
-var bush_chance := 0.02
 
 ## Distance of the white supply area's middle column from the map edge.
 var supply_inset := 2
@@ -70,24 +68,25 @@ func generate() -> BlockGrid:
 	var map_kind := kind if kind >= 0 else rng.randi_range(0, Kind.size() - 1)
 	var rock := _rock_map(map_kind, rng)
 	var dirt := Soil.settle(rock, dirt_layers, dirt_max_step)
-	var green := HeightMap.new(rock.size)
 	for y in size.y:
 		for x in size.x:
-			green.set_height(Vector2i(x, y), 1 if dirt.get_height(Vector2i(x, y)) > 0 else 0)
-	var surface := rock.plus(dirt).plus(green)
+			var column := Vector2i(x, y)
+			if dirt.get_height(column) > 0:
+				dirt.set_height(column, dirt.get_height(column) + 1)
+	var surface := rock.plus(dirt)
 	var source := surface.highest(source_inset)
 	var route := River.find_route(surface, source, rng)
 	for column in route:
-		_carve(column, rock, dirt, green)
-	var bed := _widen(route, rock, dirt, green)
+		_carve(column, rock, dirt)
+	var bed := _widen(route, rock, dirt)
 	river_bed = bed
 	var grid := BlockGrid.create(size)
 	for y in size.y:
 		for x in size.x:
-			_fill_column(grid, Vector2i(x, y), rock, dirt, green)
-	_scatter(grid, rock.plus(dirt).plus(green), green, bed, rng)
+			_fill_column(grid, Vector2i(x, y), rock, dirt)
+	_scatter_rocks(grid, rock.plus(dirt), bed, rng)
 	supply_centre = _place_supply(grid, bed, rng)
-	var source_top := rock.get_height(source) + dirt.get_height(source) + green.get_height(source)
+	var source_top := rock.get_height(source) + dirt.get_height(source)
 	grid.set_block(Vector3i(source.x, source.y, source_top), BlockType.SOURCE)
 	return grid
 
@@ -133,11 +132,9 @@ func _rock_map(map_kind: int, rng: RandomNumberGenerator) -> HeightMap:
 ## [param column]: The column.
 ## [param rock]: Rock layer map, changed in place.
 ## [param dirt]: Dirt layer map, changed in place.
-## [param green]: Green layer map, changed in place.
-func _carve(column: Vector2i, rock: HeightMap, dirt: HeightMap, green: HeightMap) -> void:
-	var soil := dirt.get_height(column) + green.get_height(column)
-	var depth := clampi(soil, 1, river_depth)
-	for layer in [green, dirt, rock]:
+func _carve(column: Vector2i, rock: HeightMap, dirt: HeightMap) -> void:
+	var depth := clampi(dirt.get_height(column), 1, river_depth)
+	for layer in [dirt, rock]:
 		var removed := mini(depth, layer.get_height(column))
 		layer.set_height(column, layer.get_height(column) - removed)
 		depth -= removed
@@ -150,19 +147,18 @@ func _carve(column: Vector2i, rock: HeightMap, dirt: HeightMap, green: HeightMap
 ## [param route]: The carved route.
 ## [param rock]: Rock layer map, changed in place.
 ## [param dirt]: Dirt layer map, changed in place.
-## [param green]: Green layer map, changed in place.
 ##
 ## Returns: The route and its neighbours.
-func _widen(route: Array[Vector2i], rock: HeightMap, dirt: HeightMap, green: HeightMap) -> Array[Vector2i]:
+func _widen(route: Array[Vector2i], rock: HeightMap, dirt: HeightMap) -> Array[Vector2i]:
 	var targets := {}  # neighbour column -> height to lower it to
 	for column in route:
-		var bed_height := rock.get_height(column) + dirt.get_height(column) + green.get_height(column)
+		var bed_height := rock.get_height(column) + dirt.get_height(column)
 		for neighbour in rock.neighbours(column):
 			if not route.has(neighbour):
 				targets[neighbour] = mini(targets.get(neighbour, bed_height), bed_height)
 	var bed: Array[Vector2i] = route.duplicate()
 	for neighbour in targets:
-		_lower_to(neighbour, targets[neighbour], rock, dirt, green)
+		_lower_to(neighbour, targets[neighbour], rock, dirt)
 		bed.append(neighbour)
 	return bed
 
@@ -174,26 +170,24 @@ func _widen(route: Array[Vector2i], rock: HeightMap, dirt: HeightMap, green: Hei
 ## [param height]: Surface height to lower it to.
 ## [param rock]: Rock layer map, changed in place.
 ## [param dirt]: Dirt layer map, changed in place.
-## [param green]: Green layer map, changed in place.
-func _lower_to(column: Vector2i, height: int, rock: HeightMap, dirt: HeightMap, green: HeightMap) -> void:
-	var excess := rock.get_height(column) + dirt.get_height(column) + green.get_height(column) - height
-	for layer in [green, dirt, rock]:
+func _lower_to(column: Vector2i, height: int, rock: HeightMap, dirt: HeightMap) -> void:
+	var excess := rock.get_height(column) + dirt.get_height(column) - height
+	for layer in [dirt, rock]:
 		var removed := clampi(excess, 0, layer.get_height(column))
 		layer.set_height(column, layer.get_height(column) - removed)
 		excess -= removed
 	rock.set_height(column, maxi(rock.get_height(column), 1))
 
 
-## Fills a grid column from z = 0 with gray rock, brown dirt and green.
+## Fills a grid column from z = 0 with gray rock and brown dirt.
 ##
 ## [param grid]: The grid.
 ## [param column]: The column.
 ## [param rock]: Rock layer map.
 ## [param dirt]: Dirt layer map.
-## [param green]: Green layer map.
-func _fill_column(grid: BlockGrid, column: Vector2i, rock: HeightMap, dirt: HeightMap, green: HeightMap) -> void:
+func _fill_column(grid: BlockGrid, column: Vector2i, rock: HeightMap, dirt: HeightMap) -> void:
 	var z := 0
-	for layer in [[rock, BlockType.GRAY], [dirt, BlockType.BROWN], [green, BlockType.GREEN]]:
+	for layer in [[rock, BlockType.GRAY], [dirt, BlockType.BROWN]]:
 		for i in layer[0].get_height(column):
 			grid.set_block(Vector3i(column.x, column.y, z), layer[1])
 			z += 1
@@ -256,16 +250,13 @@ func _first_empty_z(grid: BlockGrid, column: Vector2i) -> int:
 	return z
 
 
-## Puts loose rocks and bushes on the surface, off the river bed.
+## Puts loose rocks on the surface, off the river bed.
 ##
 ## [param grid]: The grid.
 ## [param surface]: First empty z of each column.
-## [param green]: Green layer map; bushes grow only on green.
 ## [param bed]: River bed columns.
 ## [param rng]: Random source.
-func _scatter(
-	grid: BlockGrid, surface: HeightMap, green: HeightMap, bed: Array[Vector2i], rng: RandomNumberGenerator
-) -> void:
+func _scatter_rocks(grid: BlockGrid, surface: HeightMap, bed: Array[Vector2i], rng: RandomNumberGenerator) -> void:
 	for y in size.y:
 		for x in size.x:
 			var column := Vector2i(x, y)
@@ -274,5 +265,3 @@ func _scatter(
 			var top := Vector3i(x, y, surface.get_height(column))
 			if rng.randf() < rock_chance:
 				grid.set_block(top, BlockType.GRAY)
-			elif green.get_height(column) > 0 and rng.randf() < bush_chance:
-				grid.set_block(top, BlockType.GREEN)

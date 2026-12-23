@@ -1,7 +1,8 @@
 // Block grid: the world as a 3D array of cells, z up.
 //
-// Each cell holds a block type (0 is empty) and whether a steward can stand
-// in it: an empty cell on top of a block with `clearance` empty cells from
+// Each cell holds a block type (0 is empty), STATE_COUNT integer states whose
+// meaning depends on the block type (all 0 when the type changes), and
+// whether a steward can stand in it: an empty cell on top of a block with `clearance` empty cells from
 // itself up. Cells outside the grid are empty and not standable. find_path
 // may run on a worker thread; everything else is main-thread only.
 //
@@ -11,16 +12,23 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
+#include <array>
 #include <cstdint>
 #include <shared_mutex>
 #include <vector>
 
 namespace godot {
 
-// One grid location: its block type and whether a steward can stand in it.
+// Number of integer states per cell.
+static constexpr int STATE_COUNT = 1;
+
+// One grid location: its block type, its states and whether a steward can
+// stand in it.
 struct Cell {
 	// Block type; 0 is empty.
 	uint8_t type = 0;
+	// States, meaning set by the block type; all 0 when the type changes.
+	std::array<int32_t, STATE_COUNT> states = {};
 	// Whether a steward can stand here.
 	bool standable = false;
 };
@@ -39,6 +47,12 @@ class BlockGrid : public RefCounted {
 	// Read lock for find_path, write lock for changes.
 	mutable std::shared_mutex mutex;
 
+	// Gets the offsets from a cell to its neighbours in a neighbourhood.
+	//
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the offsets; none for an unknown neighbourhood.
+	static const std::vector<Vector3i> &neighbour_offsets(int neighbourhood);
 	// Computes the position of a cell in `cells`.
 	//
 	// [param x]: Cell x coordinate.
@@ -88,6 +102,23 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Neighbourhood of the 6 face neighbours.
+	static constexpr int FACE_NEIGHBOURS = 0;
+	// Neighbourhood of the 8 neighbours on the cell's own layer (x-y plane).
+	static constexpr int LAYER_NEIGHBOURS = 1;
+	// Neighbourhood of all 26 neighbours.
+	static constexpr int ALL_NEIGHBOURS = 2;
+	// Neighbourhood of the 4 face neighbours on the cell's own layer.
+	static constexpr int SIDE_NEIGHBOURS = 3;
+	// Neighbourhood of the one cell directly above.
+	static constexpr int ABOVE_NEIGHBOUR = 4;
+	// Neighbourhood of the one cell directly below.
+	static constexpr int BELOW_NEIGHBOUR = 5;
+	// Number of neighbourhoods.
+	static constexpr int NEIGHBOURHOOD_COUNT = 6;
+	// Number of integer states per cell, exposed to GDScript.
+	static constexpr int CELL_STATES = STATE_COUNT;
+
 	// Creates an empty grid.
 	//
 	// [param grid_size]: Number of cells along x, y and z.
@@ -121,12 +152,64 @@ public:
 	//
 	// Returns: the block type at the cell; 0 outside the grid.
 	int get_block(Vector3i cell) const;
-	// Sets the block type at a cell, which must be inside the grid.
+	// Sets the block type at a cell, which must be inside the grid. A new type
+	// sets the cell's states to 0.
 	//
 	// [param cell]: The cell to change.
 	// [param type]: The new block type.
 	void set_block(Vector3i cell, int type);
-	// Sets every cell in a box, clipped to the grid, to one block type.
+	// Gets one state of a cell.
+	//
+	// [param cell]: The cell to read.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	//
+	// Returns: the state; 0 outside the grid.
+	int get_state(Vector3i cell, int state_index) const;
+	// Sets one state of a cell, which must be inside the grid.
+	//
+	// [param cell]: The cell to change.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param value]: The new state.
+	void set_state(Vector3i cell, int state_index, int value);
+	// Counts the neighbours of a cell holding one block type.
+	//
+	// [param cell]: The cell.
+	// [param type]: The block type to count.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the number of those neighbours inside the grid.
+	int count_neighbours(Vector3i cell, int type, int neighbourhood) const;
+	// Counts, for each of many cells, its neighbours holding one block type.
+	//
+	// [param cells_to_count]: The cells, as Vector3i.
+	// [param type]: The block type to count.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one count per cell, in the order of [param cells].
+	PackedInt32Array count_neighbours_each(const TypedArray<Vector3i> &cells_to_count, int type, int neighbourhood) const;
+	// Finds the highest state among the neighbours of a cell holding one block
+	// type.
+	//
+	// [param cell]: The cell.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: the highest state, or 0 if no neighbour holds that type.
+	int max_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const;
+	// Finds, for each of many cells, the highest state among its neighbours
+	// holding one block type.
+	//
+	// [param cells_to_check]: The cells, as Vector3i.
+	// [param type]: The block type of the neighbours to look at.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	// [param neighbourhood]: One of the *_NEIGHBOURS or *_NEIGHBOUR constants.
+	//
+	// Returns: one highest state per cell, 0 where no neighbour holds that
+	// type, in the order of [param cells_to_check].
+	PackedInt32Array max_neighbour_state_each(const TypedArray<Vector3i> &cells_to_check, int type, int state_index, int neighbourhood) const;
+	// Sets every cell in a box, clipped to the grid, to one block type. Cells
+	// that get a new type have their states set to 0.
 	//
 	// [param start]: First cell of the box.
 	// [param end]: End of the box (exclusive).
@@ -138,6 +221,12 @@ public:
 	//
 	// Returns: true if a steward can stand in the cell; false outside the grid.
 	bool can_stand(Vector3i cell) const;
+	// Finds all blocks of one type.
+	//
+	// [param type]: The block type to look for.
+	//
+	// Returns: the cells holding it, x fastest, then y, then z.
+	TypedArray<Vector3i> find_blocks(int type) const;
 	// Finds blocks of the given types with nothing on top that a steward can
 	// reach from a standable side neighbour, one level down to one up.
 	//

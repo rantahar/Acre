@@ -24,7 +24,21 @@ void BlockGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_block", "cell"), &BlockGrid::get_block);
 	ClassDB::bind_method(D_METHOD("set_block", "cell", "type"), &BlockGrid::set_block);
 	ClassDB::bind_method(D_METHOD("fill_box", "start", "end", "type"), &BlockGrid::fill_box);
+	ClassDB::bind_method(D_METHOD("get_state", "cell", "state_index"), &BlockGrid::get_state);
+	ClassDB::bind_method(D_METHOD("set_state", "cell", "state_index", "value"), &BlockGrid::set_state);
+	ClassDB::bind_method(D_METHOD("count_neighbours", "cell", "type", "neighbourhood"), &BlockGrid::count_neighbours);
+	ClassDB::bind_method(D_METHOD("count_neighbours_each", "cells", "type", "neighbourhood"), &BlockGrid::count_neighbours_each);
+	ClassDB::bind_method(D_METHOD("max_neighbour_state", "cell", "type", "state_index", "neighbourhood"), &BlockGrid::max_neighbour_state);
+	ClassDB::bind_method(D_METHOD("max_neighbour_state_each", "cells", "type", "state_index", "neighbourhood"), &BlockGrid::max_neighbour_state_each);
+	BIND_CONSTANT(FACE_NEIGHBOURS);
+	BIND_CONSTANT(LAYER_NEIGHBOURS);
+	BIND_CONSTANT(ALL_NEIGHBOURS);
+	BIND_CONSTANT(SIDE_NEIGHBOURS);
+	BIND_CONSTANT(ABOVE_NEIGHBOUR);
+	BIND_CONSTANT(BELOW_NEIGHBOUR);
+	BIND_CONSTANT(CELL_STATES);
 	ClassDB::bind_method(D_METHOD("can_stand", "cell"), &BlockGrid::can_stand);
+	ClassDB::bind_method(D_METHOD("find_blocks", "type"), &BlockGrid::find_blocks);
 	ClassDB::bind_method(D_METHOD("find_loose_blocks", "types"), &BlockGrid::find_loose_blocks);
 	ClassDB::bind_method(D_METHOD("find_path", "from", "targets"), &BlockGrid::find_path);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3I, "size"), "", "get_size");
@@ -65,8 +79,104 @@ bool BlockGrid::can_stand(Vector3i cell) const {
 void BlockGrid::set_block(Vector3i cell, int type) {
 	ERR_FAIL_COND(!contains(cell));
 	std::unique_lock lock(mutex);
-	cells[index(cell.x, cell.y, cell.z)].type = uint8_t(type);
+	Cell &grid_cell = cells[index(cell.x, cell.y, cell.z)];
+	if (grid_cell.type != uint8_t(type)) {
+		grid_cell.type = uint8_t(type);
+		grid_cell.states.fill(0);
+	}
 	update_standable(cell, cell + Vector3i(1, 1, 1));
+}
+
+int BlockGrid::get_state(Vector3i cell, int state_index) const {
+	ERR_FAIL_INDEX_V(state_index, STATE_COUNT, 0);
+	return contains(cell) ? cells[index(cell.x, cell.y, cell.z)].states[state_index] : 0;
+}
+
+void BlockGrid::set_state(Vector3i cell, int state_index, int value) {
+	ERR_FAIL_COND(!contains(cell));
+	ERR_FAIL_INDEX(state_index, STATE_COUNT);
+	std::unique_lock lock(mutex);
+	cells[index(cell.x, cell.y, cell.z)].states[state_index] = value;
+}
+
+const std::vector<Vector3i> &BlockGrid::neighbour_offsets(int neighbourhood) {
+	static const std::vector<Vector3i> offsets_by_neighbourhood[NEIGHBOURHOOD_COUNT] = {
+		// FACE_NEIGHBOURS
+		{ Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1) },
+		// LAYER_NEIGHBOURS
+		{ Vector3i(-1, -1, 0), Vector3i(0, -1, 0), Vector3i(1, -1, 0), Vector3i(-1, 0, 0),
+				Vector3i(1, 0, 0), Vector3i(-1, 1, 0), Vector3i(0, 1, 0), Vector3i(1, 1, 0) },
+		// ALL_NEIGHBOURS
+		[] {
+			std::vector<Vector3i> all_offsets;
+			for (int dz = -1; dz <= 1; dz++) {
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						if (dx != 0 || dy != 0 || dz != 0) {
+							all_offsets.push_back(Vector3i(dx, dy, dz));
+						}
+					}
+				}
+			}
+			return all_offsets;
+		}(),
+		// SIDE_NEIGHBOURS
+		{ Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0) },
+		// ABOVE_NEIGHBOUR
+		{ Vector3i(0, 0, 1) },
+		// BELOW_NEIGHBOUR
+		{ Vector3i(0, 0, -1) },
+	};
+	static const std::vector<Vector3i> no_offsets;
+	ERR_FAIL_INDEX_V(neighbourhood, NEIGHBOURHOOD_COUNT, no_offsets);
+	return offsets_by_neighbourhood[neighbourhood];
+}
+
+int BlockGrid::count_neighbours(Vector3i cell, int type, int neighbourhood) const {
+	int count = 0;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		Vector3i neighbour = cell + offset;
+		if (contains(neighbour) && cells[index(neighbour.x, neighbour.y, neighbour.z)].type == type) {
+			count++;
+		}
+	}
+	return count;
+}
+
+int BlockGrid::max_neighbour_state(Vector3i cell, int type, int state_index, int neighbourhood) const {
+	ERR_FAIL_INDEX_V(state_index, STATE_COUNT, 0);
+	int highest_state = 0;
+	bool found = false;
+	for (const Vector3i &offset : neighbour_offsets(neighbourhood)) {
+		Vector3i neighbour_cell = cell + offset;
+		if (!contains(neighbour_cell)) {
+			continue;
+		}
+		const Cell &neighbour = cells[index(neighbour_cell.x, neighbour_cell.y, neighbour_cell.z)];
+		if (neighbour.type == type && (!found || neighbour.states[state_index] > highest_state)) {
+			highest_state = neighbour.states[state_index];
+			found = true;
+		}
+	}
+	return highest_state;
+}
+
+PackedInt32Array BlockGrid::max_neighbour_state_each(const TypedArray<Vector3i> &cells_to_check, int type, int state_index, int neighbourhood) const {
+	PackedInt32Array highest_states;
+	highest_states.resize(cells_to_check.size());
+	for (int64_t i = 0; i < cells_to_check.size(); i++) {
+		highest_states[i] = max_neighbour_state(cells_to_check[i], type, state_index, neighbourhood);
+	}
+	return highest_states;
+}
+
+PackedInt32Array BlockGrid::count_neighbours_each(const TypedArray<Vector3i> &cells_to_count, int type, int neighbourhood) const {
+	PackedInt32Array counts;
+	counts.resize(cells_to_count.size());
+	for (int64_t i = 0; i < cells_to_count.size(); i++) {
+		counts[i] = count_neighbours(cells_to_count[i], type, neighbourhood);
+	}
+	return counts;
 }
 
 void BlockGrid::fill_box(Vector3i start, Vector3i end, int type) {
@@ -76,7 +186,11 @@ void BlockGrid::fill_box(Vector3i start, Vector3i end, int type) {
 	for (int z = lo.z; z < hi.z; z++) {
 		for (int y = lo.y; y < hi.y; y++) {
 			for (int x = lo.x; x < hi.x; x++) {
-				cells[index(x, y, z)].type = uint8_t(type);
+				Cell &grid_cell = cells[index(x, y, z)];
+				if (grid_cell.type != uint8_t(type)) {
+					grid_cell.type = uint8_t(type);
+					grid_cell.states.fill(0);
+				}
 			}
 		}
 	}
@@ -105,6 +219,20 @@ bool BlockGrid::compute_standable(int x, int y, int z) const {
 		}
 	}
 	return true;
+}
+
+TypedArray<Vector3i> BlockGrid::find_blocks(int type) const {
+	TypedArray<Vector3i> found;
+	for (int z = 0; z < size.z; z++) {
+		for (int y = 0; y < size.y; y++) {
+			for (int x = 0; x < size.x; x++) {
+				if (cells[index(x, y, z)].type == type) {
+					found.push_back(Vector3i(x, y, z));
+				}
+			}
+		}
+	}
+	return found;
 }
 
 TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) const {
