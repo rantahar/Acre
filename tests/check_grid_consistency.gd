@@ -2,9 +2,10 @@
 ##
 ## Runs a steward doing its first job on a generated map with water flowing.
 ## After every block change, checks that the renderer draws exactly the grid's
-## blocks and that the block counts, with the carried block, stay the same.
-## Succeeds when the job is done; exits with code 1 on a mismatch or if the
-## job is not done within [constant MAX_SECONDS].
+## blocks and that the block counts, with the carried block and leaving out
+## water bundles (made from carried water), stay the same. Succeeds when the
+## patch is first watered; exits with code 1 on a mismatch or if that does not
+## happen within [constant MAX_SECONDS].
 ##
 ## Run with:
 ## godot --headless --path . --script res://tests/check_grid_consistency.gd
@@ -74,12 +75,12 @@ func _process(_delta: float) -> bool:
 	if _pending:
 		_pending = false
 		_check()
-	if _job.step == FirstJob.Step.DONE:
-		print("OK: %d block changes checked, job done after %.1f s" % [_changes, _seconds])
+	if _job.step == FirstJob.Step.WAIT_FOR_DRY:
+		print("OK: %d block changes checked, patch watered after %.1f s" % [_changes, _seconds])
 		_steward.free()
 		return true
 	if _seconds > MAX_SECONDS:
-		_fail("job not done after %.0f s (step %d)" % [MAX_SECONDS, _job.step])
+		_fail("patch not watered after %.0f s (step %d)" % [MAX_SECONDS, _job.step])
 	_steward._process(STEP_SECONDS)
 	_water.tick()
 	_seconds += STEP_SECONDS
@@ -104,9 +105,11 @@ func _check() -> void:
 	if drawn.size() != blocks:
 		_fail("%d blocks drawn, %d in the grid" % [drawn.size(), blocks])
 	var counts := _counts()
-	# BLUE in the hands is carried water, not a block.
+	# BLUE in the hands is carried water, not a block; water bundles are made
+	# from carried water.
 	if _steward.carrying != BlockType.EMPTY and _steward.carrying != BlockType.BLUE:
 		counts[_steward.carrying] = counts.get(_steward.carrying, 0) + 1
+	counts.erase(BlockType.WATER_BUNDLE)
 	if counts != _start_counts:
 		_fail("block counts changed: %s, at start %s" % [counts, _start_counts])
 

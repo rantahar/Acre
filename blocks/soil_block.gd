@@ -1,28 +1,28 @@
-## Soil block: dirt or vegetation, holding the groundwater level in its grid
-## state.
+## Soil block: dirt or vegetation, holding its groundwater level and watering
+## in its grid states.
 ##
 ## The groundwater level spreads from water, at most one block per block
 ## tick. Each tick a soil block's level becomes the highest of: its own - 1;
 ## its highest green side neighbour's - 1 and its green neighbour below's - 1,
 ## as moving sideways or up loses 1; its green neighbour above's, as moving
 ## down loses nothing; and [constant RIVERSIDE_GROUNDWATER] if a face
-## neighbour holds visible water. A soil block with a level above 0 is green.
-## Each block tick every water cell touching soil loses [constant DRAIN_UNITS].
+## neighbour holds visible water. A watered block (watering state above 0,
+## set by a water bundle soaking in) has at least
+## [constant WATERED_GROUNDWATER]; its watering falls by 1 per tick. A soil
+## block with a level above 0 is green. The water it touches is not used up.
 class_name SoilBlock
 extends Block
 
 ## Grid state holding a soil block's groundwater level.
 const GROUNDWATER_STATE := 0
+## Grid state holding the block ticks a soil block stays watered.
+const WATERING_STATE := 1
 ## Groundwater level of a soil block touching water.
 const RIVERSIDE_GROUNDWATER := 9
-## Units a water cell touching soil loses per block tick.
-const DRAIN_UNITS := 1.0
-## Offsets to the six face neighbours of a cell.
-const NEIGHBOURS: Array[Vector3i] = [
-	Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
-	Vector3i(0, 1, 0), Vector3i(0, -1, 0),
-	Vector3i(0, 0, 1), Vector3i(0, 0, -1),
-]
+## Groundwater level of a watered soil block.
+const WATERED_GROUNDWATER := 2
+## Block ticks a water bundle keeps the soil watered.
+const WATERING_TICKS := 60
 
 
 ## Soil blocks have rules.
@@ -57,12 +57,18 @@ func find_neighbour_groundwater(cells: Array[Vector3i], grid: BlockGrid) -> Pack
 ## [param groundwater]: Its level now.
 ## [param neighbour_groundwater]: The level its green neighbours give.
 ## [param is_touching_water]: Whether a face neighbour holds visible water.
+## [param is_watered]: Whether the block is watered.
 ##
-## Returns: The highest of [param groundwater] - 1, [param neighbour_groundwater]
-## and, when touching water, [constant RIVERSIDE_GROUNDWATER].
-func next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_water: bool) -> int:
+## Returns: The highest of [param groundwater] - 1, [param neighbour_groundwater],
+## [constant RIVERSIDE_GROUNDWATER] when touching water and
+## [constant WATERED_GROUNDWATER] when watered.
+func next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_water: bool, is_watered: bool) -> int:
 	var level := maxi(groundwater - 1, neighbour_groundwater)
-	return maxi(level, RIVERSIDE_GROUNDWATER) if is_touching_water else level
+	if is_touching_water:
+		level = maxi(level, RIVERSIDE_GROUNDWATER)
+	if is_watered:
+		level = maxi(level, WATERED_GROUNDWATER)
+	return level
 
 
 ## Finds the cells that touch visible water through a face.
@@ -73,6 +79,6 @@ func next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_
 func find_cells_touching_water(water: Water) -> Dictionary:
 	var touching_cells := {}
 	for wet_cell in water.visible_cells():
-		for offset in NEIGHBOURS:
+		for offset in FACE_OFFSETS:
 			touching_cells[wet_cell + offset] = true
 	return touching_cells

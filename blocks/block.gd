@@ -5,6 +5,20 @@
 class_name Block
 extends RefCounted
 
+## Offsets to the six face neighbours of a cell.
+const FACE_OFFSETS: Array[Vector3i] = [
+	Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
+	Vector3i(0, 1, 0), Vector3i(0, -1, 0),
+	Vector3i(0, 0, 1), Vector3i(0, 0, -1),
+]
+## Offsets to the four side neighbours of a cell, on its own layer.
+const SIDE_OFFSETS: Array[Vector3i] = [
+	Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
+	Vector3i(0, 1, 0), Vector3i(0, -1, 0),
+]
+## Offset to the cell above.
+const UP := Vector3i(0, 0, 1)
+
 ## Block type, a BlockType value.
 var type: int
 ## Name, also the name of its mesh file.

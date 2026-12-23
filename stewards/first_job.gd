@@ -2,13 +2,16 @@
 ##
 ## Steps, one errand each: pick up a loose stone, place it on the ground in the
 ## centre column, pick up a loose dirt or green block, place it on the stone,
-## take a load of water, pour it on the dirt. A failed step is retried on the
-## next call to [method next]. A loose block has an empty cell on top.
+## take a load of water, pour it on the dirt as a water bundle. Then it waits
+## until the dirt is no longer watered and goes back to taking water. A
+## failed step is retried on the next call to [method next]. A loose block
+## has an empty cell on top.
 class_name FirstJob
 extends RefCounted
 
-## The steps in order; DONE gives no more errands.
-enum Step { FETCH_STONE, PLACE_STONE, FETCH_DIRT, PLACE_DIRT, FETCH_WATER, POUR_WATER, DONE }
+## The steps in order; WAIT_FOR_DRY gives no errand until the dirt dries,
+## then goes back to FETCH_WATER.
+enum Step { FETCH_STONE, PLACE_STONE, FETCH_DIRT, PLACE_DIRT, FETCH_WATER, POUR_WATER, WAIT_FOR_DRY }
 
 ## The step whose errand [method next] gives.
 var step := Step.FETCH_STONE
@@ -49,6 +52,10 @@ func next(steward: Steward) -> void:
 			steward.run_errand(_water.visible_cells(), _has_water, _then(steward.take_water))
 		Step.POUR_WATER:
 			_place(steward, _stone + Vector3i(0, 0, 2), steward.pour)
+		Step.WAIT_FOR_DRY:
+			if _is_dirt_dry():
+				step = Step.FETCH_WATER
+				next(steward)
 
 
 ## Sends a steward for the nearest loose block of one of some types.
@@ -109,6 +116,16 @@ func _is_loose(cell: Vector3i, types: Array) -> bool:
 func _is_free_spot(cell: Vector3i, spot: Vector3i) -> bool:
 	return cell == spot and _grid.get_block(spot) == BlockType.EMPTY \
 		and _grid.get_block(spot - Vector3i(0, 0, 1)) != BlockType.EMPTY
+
+
+## Whether the dirt on the stone is no longer watered and has no water bundle
+## on it waiting to soak in.
+##
+## Returns: True if the dirt is dry.
+func _is_dirt_dry() -> bool:
+	var dirt := _stone + Vector3i(0, 0, 1)
+	return _grid.get_state(dirt, SoilBlock.WATERING_STATE) == 0 \
+		and _grid.get_block(dirt + Vector3i(0, 0, 1)) != BlockType.WATER_BUNDLE
 
 
 ## Whether a cell is drawn as water.

@@ -1,10 +1,12 @@
 ## Block rules check: small scenes where the rules' result is known.
 ##
-## Checks that brown beside water turns green and drains the water, that
+## Checks that brown beside water turns green without using the water, that
 ## green away from water dries and turns brown, that green beside water stays
 ## wet, that a strip of soil from a pond grows a steady green band 9 blocks
 ## wide, that groundwater falls by 1 going sideways or up and keeps its level
-## going down, and that a generated map has no green and a white
+## going down, that a water bundle waters soil for a minute and turns into
+## water off soil, that bushes grow by a pond and a watered spot grows a tree,
+## and that a generated map has no green and a white
 ## supply area. Exits with code 1 if any check fails.
 ##   godot --headless --path . --script res://tests/check_block_rules.gd
 extends SceneTree
@@ -22,6 +24,10 @@ func _init() -> void:
 	_check_wet_green()
 	_check_green_band()
 	_check_groundwater_by_height()
+	_check_water_bundle()
+	_check_bundle_off_soil()
+	_check_bushes()
+	_check_tree()
 	_check_generated_soil()
 	_check_supply_area()
 	print("block rules: %s" % ("all checks passed" if _failures == 0 else "%d checks failed" % _failures))
@@ -50,8 +56,8 @@ func _floor_grid(grid_size: Vector3i) -> BlockGrid:
 
 
 ## A brown block with 50 units of water beside it turns green in one update,
-## with groundwater [constant SoilBlock.RIVERSIDE_GROUNDWATER], and the water loses
-## [constant SoilBlock.DRAIN_UNITS].
+## with groundwater [constant SoilBlock.RIVERSIDE_GROUNDWATER], and the water
+## keeps its amount.
 func _check_wet_brown() -> void:
 	var grid := _floor_grid(GRID_SIZE)
 	var soil := Vector3i(2, 2, 1)
@@ -64,7 +70,7 @@ func _check_wet_brown() -> void:
 	var groundwater := grid.get_state(soil, SoilBlock.GROUNDWATER_STATE)
 	_expect(changed and grid.get_block(soil) == BlockType.GREEN, "wet brown turns green")
 	_expect(groundwater == SoilBlock.RIVERSIDE_GROUNDWATER, "green has groundwater %d (%d)" % [SoilBlock.RIVERSIDE_GROUNDWATER, groundwater])
-	_expect(is_equal_approx(water.get_amount(puddle), 50.0 - SoilBlock.DRAIN_UNITS), "the water lost %.0f unit (%.1f left)" % [SoilBlock.DRAIN_UNITS, water.get_amount(puddle)])
+	_expect(is_equal_approx(water.get_amount(puddle), 50.0), "the water keeps its amount (%.1f)" % water.get_amount(puddle))
 
 
 ## A green block away from water with groundwater
@@ -147,6 +153,89 @@ func _check_groundwater_by_height() -> void:
 		grid.set_block(cell, BlockType.BROWN)
 	var levels := BrownBlock.new().find_neighbour_groundwater(neighbours, grid)
 	_expect(levels == PackedInt32Array([4, 5, 4]), "groundwater beside, below, above a 5: %s" % [levels])
+
+
+## A water bundle on a brown block soaks in at the next update; the block is
+## then green at groundwater [constant SoilBlock.WATERED_GROUNDWATER] for
+## [constant SoilBlock.WATERING_TICKS] updates, its side neighbour green at 1
+## and the block beyond that brown; after that it dries and turns brown.
+func _check_water_bundle() -> void:
+	var grid := _floor_grid(Vector3i(5, 1, 3))
+	var soil := Vector3i(1, 0, 1)
+	grid.fill_box(Vector3i(0, 0, 1), Vector3i(5, 1, 2), BlockType.BROWN)
+	grid.set_block(soil + Vector3i(0, 0, 1), BlockType.WATER_BUNDLE)
+	var rules := BlockRules.new(grid, Water.create(grid))
+	rules.update()
+	_expect(grid.get_block(soil + Vector3i(0, 0, 1)) == BlockType.EMPTY, "water bundle soaks in")
+	_expect(grid.get_state(soil, SoilBlock.WATERING_STATE) == SoilBlock.WATERING_TICKS, "soil watered for %d ticks" % SoilBlock.WATERING_TICKS)
+	for t in SoilBlock.WATERING_TICKS:
+		rules.update()
+	var strip := [grid.get_block(Vector3i(0, 0, 1)), grid.get_block(soil), grid.get_block(Vector3i(2, 0, 1)), grid.get_block(Vector3i(3, 0, 1))]
+	var expected := [BlockType.GREEN, BlockType.GREEN, BlockType.GREEN, BlockType.BROWN]
+	_expect(strip == expected and grid.get_state(soil, SoilBlock.GROUNDWATER_STATE) == SoilBlock.WATERED_GROUNDWATER and grid.get_state(Vector3i(2, 0, 1), SoilBlock.GROUNDWATER_STATE) == 1, "watered block green at %d, neighbours at 1, then brown (%s)" % [SoilBlock.WATERED_GROUNDWATER, strip])
+	for t in SoilBlock.WATERED_GROUNDWATER + 1:
+		rules.update()
+	_expect(grid.get_block(soil) == BlockType.BROWN and grid.get_block(Vector3i(2, 0, 1)) == BlockType.BROWN, "dries and turns brown after the watering")
+
+
+## A water bundle on stone becomes [constant WaterBundleBlock.WATER_UNITS] of
+## water in its cell.
+func _check_bundle_off_soil() -> void:
+	var grid := _floor_grid(GRID_SIZE)
+	var bundle := Vector3i(2, 2, 1)
+	grid.set_block(bundle, BlockType.WATER_BUNDLE)
+	var water := Water.create(grid)
+	BlockRules.new(grid, water).update()
+	_expect(grid.get_block(bundle) == BlockType.EMPTY and is_equal_approx(water.get_amount(bundle), WaterBundleBlock.WATER_UNITS), "water bundle on stone becomes water (%.1f units)" % water.get_amount(bundle))
+
+
+## Soil two blocks deep around a 3 x 3 pond in its top layer grows a bush on
+## the green block in the middle of each side of the pond, which has 3 water
+## neighbours, and nowhere else.
+func _check_bushes() -> void:
+	var grid := _floor_grid(Vector3i(7, 7, 4))
+	grid.fill_box(Vector3i(0, 0, 1), Vector3i(7, 7, 3), BlockType.BROWN)
+	grid.fill_box(Vector3i(2, 2, 2), Vector3i(5, 5, 3), BlockType.EMPTY)
+	var water := Water.create(grid)
+	for y in range(2, 5):
+		for x in range(2, 5):
+			water.add(Vector3i(x, y, 2), 100.0)
+	var rules := BlockRules.new(grid, water)
+	for t in 5:
+		rules.update()
+	var bushes := grid.find_blocks(BlockType.LEAF)
+	bushes.sort()
+	var expected: Array[Vector3i] = [Vector3i(3, 1, 3), Vector3i(1, 3, 3), Vector3i(5, 3, 3), Vector3i(3, 5, 3)]
+	expected.sort()
+	_expect(bushes == expected, "bushes beside the pond %s" % [bushes])
+
+
+## A water bundle on flat soil plants a tree: a trunk of 6 wood blocks with
+## leaves on top, and 1 to 4 branches from one trunk block, each as long as
+## the trunk above that block less 1.
+func _check_tree() -> void:
+	var grid := _floor_grid(Vector3i(11, 11, 12))
+	grid.fill_box(Vector3i(0, 0, 1), Vector3i(11, 11, 2), BlockType.BROWN)
+	var base := Vector3i(5, 5, 2)
+	grid.set_block(base, BlockType.WATER_BUNDLE)
+	var rules := BlockRules.new(grid, Water.create(grid))
+	for t in 30:
+		rules.update()
+	var trunk_height := 0
+	while grid.get_block(base + Vector3i(0, 0, trunk_height)) == BlockType.WOOD:
+		trunk_height += 1
+	var wood_count := grid.find_blocks(BlockType.WOOD).size()
+	var branch_height := -1
+	var branch_count := 0
+	for z in trunk_height:
+		var side_wood := grid.count_neighbours(base + Vector3i(0, 0, z), BlockType.WOOD, BlockGrid.SIDE_NEIGHBOURS)
+		if side_wood > 0:
+			branch_height = z
+			branch_count = side_wood
+	var branch_length := trunk_height - branch_height - 2
+	_expect(trunk_height == WoodBlock.TRUNK_GROWTH + 1, "trunk %d blocks high" % trunk_height)
+	_expect(branch_count >= 1 and branch_count <= WoodBlock.MAX_BRANCHES and wood_count == trunk_height + branch_count * branch_length, "%d branches of %d from trunk block %d (%d wood in all)" % [branch_count, branch_length, branch_height + 1, wood_count])
+	_expect(grid.get_block(base + Vector3i(0, 0, trunk_height)) == BlockType.LEAF and grid.find_blocks(BlockType.LEAF).size() > 10, "leaves on the trunk (%d leaves in all)" % grid.find_blocks(BlockType.LEAF).size())
 
 
 ## A generated map has no green blocks.

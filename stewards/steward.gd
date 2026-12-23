@@ -15,8 +15,8 @@ signal blocks_changed
 const SPEED := 2.0
 ## Size of a carried block relative to a map block.
 const CARRIED_SCALE := 0.6
-## Water units carried in one load.
-const WATER_LOAD := 10.0
+## Water units carried in one load: one water bundle.
+const WATER_LOAD := WaterBundleBlock.WATER_UNITS
 ## Seconds between asks for work while idle.
 const RETRY_SECONDS := 1.0
 ## Empty cells the steward needs, counted up from the cell it stands in.
@@ -124,13 +124,15 @@ func take_water(target: Vector3i) -> void:
 	_hold(BlockType.BLUE)
 
 
-## Pours the carried water into a cell.
+## Binds the carried water into a water bundle and puts it in a cell; the
+## water there and above it moves up by one cell.
 ##
-## [param target]: The cell to pour into.
+## [param target]: The cell to put the bundle in.
 func pour(target: Vector3i) -> void:
-	_water.add(target, carried_water)
+	BlockType.place(_grid, _water, target, BlockType.WATER_BUNDLE)
 	carried_water = 0.0
 	_hold(BlockType.EMPTY)
+	blocks_changed.emit()
 
 
 ## Collects a finished path search and walks the errand, or while idle asks

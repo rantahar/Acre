@@ -20,7 +20,7 @@
 namespace godot {
 
 // Number of integer states per cell.
-static constexpr int STATE_COUNT = 1;
+static constexpr int STATE_COUNT = 2;
 
 // One grid location: its block type, its states and whether a steward can
 // stand in it.
@@ -165,6 +165,14 @@ public:
 	//
 	// Returns: the state; 0 outside the grid.
 	int get_state(Vector3i cell, int state_index) const;
+	// Gets one state of each of many cells.
+	//
+	// [param cells_to_read]: The cells, as Vector3i.
+	// [param state_index]: Which state, 0 to CELL_STATES - 1.
+	//
+	// Returns: one state per cell, 0 outside the grid, in the order of
+	// [param cells_to_read].
+	PackedInt32Array get_state_each(const TypedArray<Vector3i> &cells_to_read, int state_index) const;
 	// Sets one state of a cell, which must be inside the grid.
 	//
 	// [param cell]: The cell to change.

@@ -7,8 +7,9 @@ class_name BlockType
 extends RefCounted
 
 ## Block types: no block, vegetation, water, dirt, rock, water source, basic
-## concrete.
-enum { EMPTY, GREEN, BLUE, BROWN, GRAY, SOURCE, WHITE }
+## concrete, water bundle (water bound for watering soil), leaf (also a
+## bush), wood (a tree's trunk and branch).
+enum { EMPTY, GREEN, BLUE, BROWN, GRAY, SOURCE, WHITE, WATER_BUNDLE, LEAF, WOOD }
 
 ## Folder holding one generated mesh per drawable block type.
 const MESH_DIR := "res://assets/blocks"
@@ -24,6 +25,9 @@ const _BLOCK_SCRIPTS := {
 	GRAY: preload("res://blocks/types/gray.gd"),
 	SOURCE: preload("res://blocks/types/source.gd"),
 	WHITE: preload("res://blocks/types/white.gd"),
+	WATER_BUNDLE: preload("res://blocks/types/water_bundle.gd"),
+	LEAF: preload("res://blocks/types/leaf.gd"),
+	WOOD: preload("res://blocks/types/wood.gd"),
 }
 
 ## The one Block of each drawable type, made on first use.

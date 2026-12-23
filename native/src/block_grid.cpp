@@ -25,6 +25,7 @@ void BlockGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_block", "cell", "type"), &BlockGrid::set_block);
 	ClassDB::bind_method(D_METHOD("fill_box", "start", "end", "type"), &BlockGrid::fill_box);
 	ClassDB::bind_method(D_METHOD("get_state", "cell", "state_index"), &BlockGrid::get_state);
+	ClassDB::bind_method(D_METHOD("get_state_each", "cells", "state_index"), &BlockGrid::get_state_each);
 	ClassDB::bind_method(D_METHOD("set_state", "cell", "state_index", "value"), &BlockGrid::set_state);
 	ClassDB::bind_method(D_METHOD("count_neighbours", "cell", "type", "neighbourhood"), &BlockGrid::count_neighbours);
 	ClassDB::bind_method(D_METHOD("count_neighbours_each", "cells", "type", "neighbourhood"), &BlockGrid::count_neighbours_each);
@@ -90,6 +91,15 @@ void BlockGrid::set_block(Vector3i cell, int type) {
 int BlockGrid::get_state(Vector3i cell, int state_index) const {
 	ERR_FAIL_INDEX_V(state_index, STATE_COUNT, 0);
 	return contains(cell) ? cells[index(cell.x, cell.y, cell.z)].states[state_index] : 0;
+}
+
+PackedInt32Array BlockGrid::get_state_each(const TypedArray<Vector3i> &cells_to_read, int state_index) const {
+	PackedInt32Array states;
+	states.resize(cells_to_read.size());
+	for (int64_t i = 0; i < cells_to_read.size(); i++) {
+		states[i] = get_state(cells_to_read[i], state_index);
+	}
+	return states;
 }
 
 void BlockGrid::set_state(Vector3i cell, int state_index, int value) {
