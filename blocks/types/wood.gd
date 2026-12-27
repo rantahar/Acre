@@ -22,7 +22,11 @@ extends Block
 const GROWTH_STATE := 0
 ## Grid state holding the trunk's blocks until the branch, or a branch's side and next step.
 const BRANCH_STATE := 1
-## Blocks a trunk grows after its first block, so its top is 6 above the ground.
+## Blocks a small tree's trunk grows after its first block, so its top is 4
+## above the ground. A small tree does not branch.
+const SMALL_TRUNK_GROWTH := 3
+## Blocks a branching tree's trunk grows after its first block, so its top is 6
+## above the ground. Planned for deeper soil; nothing plants one yet.
 const TRUNK_GROWTH := 5
 ## Fewest blocks a trunk grows after its first block before it branches.
 const MIN_TRUNK_BRANCH := 1
@@ -53,14 +57,23 @@ func has_rules() -> bool:
 	return true
 
 
-## Plants a tree: the first trunk block, with [constant TRUNK_GROWTH] to grow
-## and a random number of blocks until the branches, from
+## Plants a small tree: the first trunk block, with
+## [constant SMALL_TRUNK_GROWTH] to grow and no branches.
+##
+## [param cell]: The cell, inside the grid.
+## [param rules]: The block rules, with the grid and the water.
+static func plant(cell: Vector3i, rules: BlockRules) -> void:
+	_grow_wood(cell, SMALL_TRUNK_GROWTH, NO_BRANCH, rules)
+
+
+## Plants a branching tree: the first trunk block, with [constant TRUNK_GROWTH]
+## to grow and a random number of blocks until the branches, from
 ## [constant MIN_TRUNK_BRANCH] to as many as leaves the branches at least 1
 ## block long.
 ##
 ## [param cell]: The cell, inside the grid.
 ## [param rules]: The block rules, with the grid and the water.
-static func plant(cell: Vector3i, rules: BlockRules) -> void:
+static func plant_branching(cell: Vector3i, rules: BlockRules) -> void:
 	var rng := _random_for(cell)
 	_grow_wood(cell, TRUNK_GROWTH, rng.randi_range(MIN_TRUNK_BRANCH, TRUNK_GROWTH - 2), rules)
 

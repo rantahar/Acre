@@ -1,5 +1,6 @@
 ## Main scene: generates a map, runs the water and block rules, draws the
-## blocks and water and places a steward at work.
+## blocks, water and orders, shows the order tools and places a steward at
+## work on the orders.
 extends Node3D
 
 ## Grid size in blocks, z up.
@@ -16,6 +17,7 @@ const BLOCK_TICK_SECONDS := 1.0
 var _grid: BlockGrid
 var _water: Water
 var _rules: BlockRules
+var _order_renderer: OrderRenderer
 ## Real time since the last water tick, in seconds.
 var _since_tick := 0.0
 ## Real time since the last block tick, in seconds.
@@ -26,8 +28,8 @@ var _since_block_tick := 0.0
 @onready var _camera: OrbitCamera = $Camera3D
 
 
-## Generates the map, draws it, aims the camera, adds the steward and prints
-## the seed.
+## Generates the map, draws it, aims the camera, adds the order tools and the
+## steward and prints the seed.
 func _ready() -> void:
 	var generator := TerrainGenerator.new()
 	generator.size = MAP_SIZE
@@ -40,11 +42,12 @@ func _ready() -> void:
 	_rules = BlockRules.new(_grid, _water)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
-	_add_steward(Vector2i(centre.x, centre.y))
+	_add_order_tools()
+	_add_steward(Vector2i(centre.x, centre.y), generator.supply_centre)
 
 
 ## Runs at most one block tick per frame, every [constant BLOCK_TICK_SECONDS],
-## and redraws the blocks if any changed; then at most one water tick, every
+## redraws the blocks if any changed and redraws the orders; then at most one water tick, every
 ## [constant TICK_SECONDS], and redraws the water.
 ##
 ## [param delta]: Seconds since the last frame.
@@ -54,6 +57,7 @@ func _process(delta: float) -> void:
 		_since_block_tick = fmod(_since_block_tick, BLOCK_TICK_SECONDS)
 		if _rules.update():
 			_renderer.show_grid(_grid)
+		_order_renderer.show_orders(_grid)
 	_since_tick += delta
 	if _since_tick >= TICK_SECONDS:
 		_since_tick = fmod(_since_tick, TICK_SECONDS)
@@ -61,15 +65,31 @@ func _process(delta: float) -> void:
 		_water_renderer.show_water(_water, _grid)
 
 
-## Places a steward on top of a column with its first job, building there.
+## Places a steward on top of a column, working the orders, with the patch
+## orders for that column.
 ##
 ## [param column]: The column.
-func _add_steward(column: Vector2i) -> void:
+## [param supply_centre]: Centre cell of the supply area's top layer.
+func _add_steward(column: Vector2i, supply_centre: Vector3i) -> void:
 	var cell := Vector3i(column.x, column.y, MAP_SIZE.z - 1)
 	while cell.z > 0 and _grid.get_block(cell - Vector3i(0, 0, 1)) == BlockType.EMPTY:
 		cell.z -= 1
 	_grid.clearance = Steward.CLEARANCE
 	var steward := Steward.new(_grid, _water, cell)
-	steward.job = FirstJob.new(_grid, _water, column)
+	var job := OrderJob.new(_grid, supply_centre)
+	job.planners.append(PatchOrders.new(_grid, column))
+	steward.job = job
 	steward.blocks_changed.connect(_renderer.show_grid.bind(_grid))
+	steward.blocks_changed.connect(_order_renderer.show_orders.bind(_grid))
 	add_child(steward)
+
+
+## Adds the order renderer, and the order tools on a layer above the view.
+func _add_order_tools() -> void:
+	_order_renderer = OrderRenderer.new()
+	add_child(_order_renderer)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var tools := OrderTools.new(_grid, _camera)
+	tools.orders_changed.connect(_order_renderer.show_orders.bind(_grid))
+	layer.add_child(tools)

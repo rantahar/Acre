@@ -26,8 +26,8 @@ class Water;
 // Number of integer states per cell.
 static constexpr int STATE_COUNT = 2;
 
-// One grid location: its block type, its states and whether a steward can
-// stand in it.
+// One grid location: its block type, its states, whether a steward can
+// stand in it, whether its block is loose and its order.
 struct Cell {
 	// Block type; 0 is empty.
 	uint8_t type = 0;
@@ -35,6 +35,17 @@ struct Cell {
 	std::array<int32_t, STATE_COUNT> states = {};
 	// Whether a steward can stand here.
 	bool standable = false;
+	// Whether the block is loose: free for stewards to take and build with
+	// (generated rocks and supply blocks, stored blocks). Terrain and placed
+	// blocks are not. False once the cell is empty.
+	bool loose = false;
+	// Order kind: BlockGrid::ORDER_NONE, ORDER_REMOVE or ORDER_BUILD.
+	uint8_t order = 0;
+	// Block type a build order wants.
+	uint8_t order_type = 0;
+	// Order priority; higher is done first. Player orders are 0, automatic
+	// orders -1.
+	int8_t order_priority = 0;
 };
 
 // The block grid, exposed to GDScript as BlockGrid. Holds all cells and keeps
@@ -84,9 +95,9 @@ class BlockGrid : public RefCounted {
 	//
 	// Returns: true if a steward can stand in the cell.
 	bool compute_standable(int x, int y, int z) const;
-	// Gives a cell a new block type: sets its states to 0 and tells the water
-	// when the cell becomes or stops being a source. The caller holds the
-	// write lock.
+	// Gives a cell a new block type: sets its states to 0, makes it not loose,
+	// clears its order if the new type meets it, and tells the water when the
+	// cell becomes or stops being a source. The caller holds the write lock.
 	//
 	// [param cell]: The cell.
 	// [param grid_cell]: Its data.
@@ -132,6 +143,10 @@ public:
 	static constexpr int NEIGHBOURHOOD_COUNT = 6;
 	// Number of integer states per cell, exposed to GDScript.
 	static constexpr int CELL_STATES = STATE_COUNT;
+	// Order kinds: none, remove the block, build a block of a type.
+	static constexpr int ORDER_NONE = 0;
+	static constexpr int ORDER_REMOVE = 1;
+	static constexpr int ORDER_BUILD = 2;
 
 	// Creates an empty grid with its water, empty too (get_water).
 	//
@@ -173,7 +188,8 @@ public:
 	// Returns: the block type at the cell; 0 outside the grid.
 	int get_block(Vector3i cell) const;
 	// Sets the block type at a cell, which must be inside the grid. A new type
-	// sets the cell's states to 0.
+	// sets the cell's states to 0, makes it not loose and clears an order it
+	// meets.
 	//
 	// [param cell]: The cell to change.
 	// [param type]: The new block type.
@@ -326,13 +342,58 @@ public:
 	//
 	// Returns: the cells holding it, x fastest, then y, then z.
 	TypedArray<Vector3i> find_blocks(int type) const;
-	// Finds blocks of the given types with nothing on top that a steward can
-	// reach from a standable side neighbour, one level down to two up.
+	// Finds loose blocks of the given types (is_loose) with nothing on top,
+	// that a steward can reach from a standable side neighbour, one level
+	// down to two up.
 	//
 	// [param types]: The block types to look for.
 	//
 	// Returns: the cells of those blocks.
 	TypedArray<Vector3i> find_loose_blocks(const PackedByteArray &types) const;
+	// Checks whether a cell's block is loose: free for stewards to take and
+	// build with.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: true if loose; false for an empty cell or outside the grid.
+	bool is_loose(Vector3i cell) const;
+	// Marks a cell's block as loose or not. A block set into a cell is not
+	// loose until marked; a cell that becomes empty is not loose.
+	//
+	// [param cell]: The cell, inside the grid.
+	// [param is_block_loose]: Whether the block is loose.
+	void set_loose(Vector3i cell, bool is_block_loose);
+	// Gives a cell an order, replacing any it had. The grid clears an order
+	// once it is met: a remove order when the cell becomes empty, a build
+	// order when the cell gets the wanted type.
+	//
+	// [param cell]: The cell, inside the grid.
+	// [param order]: ORDER_REMOVE or ORDER_BUILD; ORDER_NONE clears it.
+	// [param build_type]: The block type a build order wants; ignored otherwise.
+	// [param priority]: Higher is done first; player orders 0, automatic -1.
+	void set_order(Vector3i cell, int order, int build_type, int priority);
+	// Gets a cell's order kind.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: ORDER_NONE, ORDER_REMOVE or ORDER_BUILD; ORDER_NONE outside.
+	int get_order(Vector3i cell) const;
+	// Gets the block type a cell's build order wants.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: the type, or 0 without a build order.
+	int get_order_type(Vector3i cell) const;
+	// Gets a cell's order priority.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: the priority, 0 without an order.
+	int get_order_priority(Vector3i cell) const;
+	// Finds every cell with an order.
+	//
+	// Returns: the cells, x fastest, then y, then z.
+	TypedArray<Vector3i> find_orders() const;
 	// Finds the shortest walk from a cell to a cell with one of the targets in
 	// reach (a side cell, one level down to two up), by breadth-first search. Safe to call from a worker thread.
 	//

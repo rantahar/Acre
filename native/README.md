@@ -3,7 +3,8 @@
 [Claude Opus 5.5] C++ code loaded by Godot as a GDExtension
 (`acre_native.gdextension`). It holds the map data that whole-map loops run
 over, where GDScript is too slow: the block grid (`BlockGrid`), with each cell's
-block type, its integer states and whether a steward can stand in it,
+block type, its integer states, whether a steward can stand in it, whether
+its block is loose and its order (remove, or build a type, with a priority),
 neighbour queries (counts per type; the highest, lowest and summed state over
 neighbours of a type; and, asking the grid's `Water`, the number of
 neighbours holding visible water and their water summed), the scans for blocks of a type and for loose

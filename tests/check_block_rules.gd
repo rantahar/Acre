@@ -28,6 +28,7 @@ func _init() -> void:
 	_check_bundle_off_soil()
 	_check_bushes()
 	_check_tree()
+	_check_branching_tree()
 	_check_generated_soil()
 	_check_supply_area()
 	print("block rules: %s" % ("all checks passed" if _failures == 0 else "%d checks failed" % _failures))
@@ -210,16 +211,33 @@ func _check_bushes() -> void:
 	_expect(bushes == expected, "bushes beside the pond %s" % [bushes])
 
 
-## A water bundle on flat soil plants a tree: a trunk of 6 wood blocks with
-## leaves on top, and 1 to 4 branches from one trunk block, each as long as
-## the trunk above that block less 1 and climbing: all its blocks but the
-## first, which is beside the trunk, are above the branch point.
+## A water bundle on flat soil plants a small tree: a trunk of 4 wood blocks,
+## no branches, and leaves on top.
 func _check_tree() -> void:
 	var grid := _floor_grid(Vector3i(11, 11, 12))
 	grid.fill_box(Vector3i(0, 0, 1), Vector3i(11, 11, 2), BlockType.BROWN)
 	var base := Vector3i(5, 5, 2)
 	grid.set_block(base, BlockType.WATER_BUNDLE)
 	var rules := BlockRules.new(grid, grid.get_water())
+	for t in 30:
+		rules.update()
+	var trunk_height := 0
+	while grid.get_block(base + Vector3i(0, 0, trunk_height)) == BlockType.WOOD:
+		trunk_height += 1
+	var wood_count := grid.find_blocks(BlockType.WOOD).size()
+	_expect(trunk_height == WoodBlock.SMALL_TRUNK_GROWTH + 1 and wood_count == trunk_height, "small tree: trunk %d blocks high, %d wood in all" % [trunk_height, wood_count])
+	_expect(grid.get_block(base + Vector3i(0, 0, trunk_height)) == BlockType.LEAF, "small tree: leaves on the trunk (%d leaves in all)" % grid.find_blocks(BlockType.LEAF).size())
+
+
+## A branching tree planted on flat soil grows a trunk of 6 wood blocks with
+## leaves on top, and 1 to 4 branches from one trunk block, each as long as
+## the trunk above that block less 1 and climbing: all its blocks but the
+## first, which is beside the trunk, are above the branch point.
+func _check_branching_tree() -> void:
+	var grid := _floor_grid(Vector3i(11, 11, 12))
+	var base := Vector3i(5, 5, 1)
+	var rules := BlockRules.new(grid, grid.get_water())
+	WoodBlock.plant_branching(base, rules)
 	for t in 30:
 		rules.update()
 	var trunk_height := 0

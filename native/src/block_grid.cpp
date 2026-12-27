@@ -51,9 +51,19 @@ void BlockGrid::_bind_methods() {
 	BIND_CONSTANT(ABOVE_NEIGHBOUR);
 	BIND_CONSTANT(BELOW_NEIGHBOUR);
 	BIND_CONSTANT(CELL_STATES);
+	BIND_CONSTANT(ORDER_NONE);
+	BIND_CONSTANT(ORDER_REMOVE);
+	BIND_CONSTANT(ORDER_BUILD);
 	ClassDB::bind_method(D_METHOD("can_stand", "cell"), &BlockGrid::can_stand);
 	ClassDB::bind_method(D_METHOD("find_blocks", "type"), &BlockGrid::find_blocks);
 	ClassDB::bind_method(D_METHOD("find_loose_blocks", "types"), &BlockGrid::find_loose_blocks);
+	ClassDB::bind_method(D_METHOD("is_loose", "cell"), &BlockGrid::is_loose);
+	ClassDB::bind_method(D_METHOD("set_loose", "cell", "is_block_loose"), &BlockGrid::set_loose);
+	ClassDB::bind_method(D_METHOD("set_order", "cell", "order", "build_type", "priority"), &BlockGrid::set_order);
+	ClassDB::bind_method(D_METHOD("get_order", "cell"), &BlockGrid::get_order);
+	ClassDB::bind_method(D_METHOD("get_order_type", "cell"), &BlockGrid::get_order_type);
+	ClassDB::bind_method(D_METHOD("get_order_priority", "cell"), &BlockGrid::get_order_priority);
+	ClassDB::bind_method(D_METHOD("find_orders"), &BlockGrid::find_orders);
 	ClassDB::bind_method(D_METHOD("find_path", "from", "targets"), &BlockGrid::find_path);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3I, "size"), "", "get_size");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "clearance"), "set_clearance", "get_clearance");
@@ -327,6 +337,14 @@ void BlockGrid::change_type(Vector3i cell, Cell &grid_cell, int type) {
 	bool was_source = grid_cell.type == Water::SOURCE_BLOCK;
 	grid_cell.type = uint8_t(type);
 	grid_cell.states.fill(0);
+	grid_cell.loose = false;
+	bool is_met = (grid_cell.order == ORDER_REMOVE && type == 0) ||
+			(grid_cell.order == ORDER_BUILD && grid_cell.order_type == type);
+	if (is_met) {
+		grid_cell.order = ORDER_NONE;
+		grid_cell.order_type = 0;
+		grid_cell.order_priority = 0;
+	}
 	if (was_source || type == Water::SOURCE_BLOCK) {
 		water->set_source(cell, type == Water::SOURCE_BLOCK);
 	}
@@ -370,6 +388,53 @@ TypedArray<Vector3i> BlockGrid::find_blocks(int type) const {
 	return found;
 }
 
+bool BlockGrid::is_loose(Vector3i cell) const {
+	return contains(cell) && cells[index(cell.x, cell.y, cell.z)].loose;
+}
+
+void BlockGrid::set_loose(Vector3i cell, bool is_block_loose) {
+	ERR_FAIL_COND(!contains(cell));
+	std::unique_lock lock(mutex);
+	Cell &grid_cell = cells[index(cell.x, cell.y, cell.z)];
+	grid_cell.loose = is_block_loose && grid_cell.type != 0;
+}
+
+void BlockGrid::set_order(Vector3i cell, int order, int build_type, int priority) {
+	ERR_FAIL_COND(!contains(cell));
+	ERR_FAIL_INDEX(order, ORDER_BUILD + 1);
+	std::unique_lock lock(mutex);
+	Cell &grid_cell = cells[index(cell.x, cell.y, cell.z)];
+	grid_cell.order = uint8_t(order);
+	grid_cell.order_type = order == ORDER_BUILD ? uint8_t(build_type) : 0;
+	grid_cell.order_priority = order == ORDER_NONE ? 0 : int8_t(std::clamp(priority, -128, 127));
+}
+
+int BlockGrid::get_order(Vector3i cell) const {
+	return contains(cell) ? cells[index(cell.x, cell.y, cell.z)].order : ORDER_NONE;
+}
+
+int BlockGrid::get_order_type(Vector3i cell) const {
+	return contains(cell) ? cells[index(cell.x, cell.y, cell.z)].order_type : 0;
+}
+
+int BlockGrid::get_order_priority(Vector3i cell) const {
+	return contains(cell) ? cells[index(cell.x, cell.y, cell.z)].order_priority : 0;
+}
+
+TypedArray<Vector3i> BlockGrid::find_orders() const {
+	TypedArray<Vector3i> found;
+	for (int z = 0; z < size.z; z++) {
+		for (int y = 0; y < size.y; y++) {
+			for (int x = 0; x < size.x; x++) {
+				if (cells[index(x, y, z)].order != ORDER_NONE) {
+					found.push_back(Vector3i(x, y, z));
+				}
+			}
+		}
+	}
+	return found;
+}
+
 TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) const {
 	TypedArray<Vector3i> found;
 	bool wanted[256] = {};
@@ -379,7 +444,8 @@ TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) 
 	for (int z = 0; z < size.z; z++) {
 		for (int y = 0; y < size.y; y++) {
 			for (int x = 0; x < size.x; x++) {
-				if (!wanted[cells[index(x, y, z)].type]) {
+				const Cell &grid_cell = cells[index(x, y, z)];
+				if (!wanted[grid_cell.type] || !grid_cell.loose) {
 					continue;
 				}
 				if (z + 1 < size.z && cells[index(x, y, z + 1)].type != 0) {

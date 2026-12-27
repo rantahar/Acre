@@ -1,6 +1,7 @@
 ## Grid consistency check: the drawn blocks always match the grid.
 ##
-## Runs a steward doing its first job on a generated map with water flowing.
+## Runs a steward working the patch orders on a generated map with water
+## flowing.
 ## After every block change, checks that the renderer draws exactly the grid's
 ## blocks and that the block counts, with the carried block and leaving out
 ## water bundles (made from carried water), stay the same. Succeeds when the
@@ -22,7 +23,7 @@ var _grid: BlockGrid
 var _water: Water
 var _renderer: BlockRenderer
 var _steward: Steward
-var _job: FirstJob
+var _patch: PatchOrders
 ## Blocks of each type at the start.
 var _start_counts: Dictionary
 ## Number of block changes seen.
@@ -50,8 +51,10 @@ func _init() -> void:
 	while start.z > 0 and _grid.get_block(start - Vector3i(0, 0, 1)) == BlockType.EMPTY:
 		start.z -= 1
 	_steward = Steward.new(_grid, _water, start)
-	_job = FirstJob.new(_grid, _water, column)
-	_steward.job = _job
+	_patch = PatchOrders.new(_grid, column)
+	var job := OrderJob.new(_grid, generator.supply_centre)
+	job.planners.append(_patch)
+	_steward.job = job
 	_steward.blocks_changed.connect(_on_blocks_changed)
 	_start_counts = _counts()
 
@@ -75,12 +78,12 @@ func _process(_delta: float) -> bool:
 	if _pending:
 		_pending = false
 		_check()
-	if _job.step == FirstJob.Step.WAIT_FOR_DRY:
+	if _patch.is_watered():
 		print("OK: %d block changes checked, patch watered after %.1f s" % [_changes, _seconds])
 		_steward.free()
 		return true
 	if _seconds > MAX_SECONDS:
-		_fail("patch not watered after %.0f s (step %d)" % [MAX_SECONDS, _job.step])
+		_fail("patch not watered after %.0f s (%d orders open)" % [MAX_SECONDS, _grid.find_orders().size()])
 	_steward._process(STEP_SECONDS)
 	_water.tick()
 	_seconds += STEP_SECONDS

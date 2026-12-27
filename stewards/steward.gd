@@ -106,12 +106,23 @@ func pick_up(target: Vector3i) -> void:
 	blocks_changed.emit()
 
 
-## Puts the carried block into a cell; the water there and above it moves up
-## by one cell.
+## Puts the carried block into a cell as a placed block, which is not loose;
+## the water there and above it moves up by one cell.
 ##
 ## [param target]: The cell to place into.
 func place(target: Vector3i) -> void:
 	BlockType.place(_grid, _water, target, carrying)
+	_hold(BlockType.EMPTY)
+	blocks_changed.emit()
+
+
+## Sets the carried block down in a cell as a loose block, free to take
+## again; the water there and above it moves up by one cell.
+##
+## [param target]: The cell to set it down in.
+func put_down(target: Vector3i) -> void:
+	BlockType.place(_grid, _water, target, carrying)
+	_grid.set_loose(target, true)
 	_hold(BlockType.EMPTY)
 	blocks_changed.emit()
 
