@@ -5,7 +5,8 @@
 ## for one cell and for many, that the highest, lowest and summed neighbour state
 ## look only at neighbours of the given type, and that neighbour water counts
 ## only visible water while the water sum adds all of it, and that the grid
-## creates and owns its water, and keeps its sources current. Exits with code 1 if any check fails.
+## creates and owns its water, and keeps its sources current, and that the path
+## search counts steps up as dearer, and that reach is two levels down and up. Exits with code 1 if any check fails.
 ##   godot --headless --path . --script res://tests/check_block_grid.gd
 extends SceneTree
 
@@ -21,6 +22,8 @@ func _init() -> void:
 	_check_sum_neighbour_state()
 	_check_neighbour_water()
 	_check_grid_water()
+	_check_climb_cost()
+	_check_reach()
 	print("block grid: %s" % ("all checks passed" if _failures == 0 else "%d checks failed" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -197,3 +200,24 @@ func _total_water(water: Water, size: Vector3i) -> float:
 			for x in size.x:
 				total_units += water.get_amount(Vector3i(x, y, z))
 	return total_units
+
+
+## A path goes around a hill of four steps up (cost 32), though the way around
+## has two more steps (cost 30).
+func _check_climb_cost() -> void:
+	var grid := BlockGrid.create(Vector3i(10, 2, 10))
+	grid.fill_box(Vector3i.ZERO, Vector3i(10, 2, 1), BlockType.GRAY)
+	for x in range(1, 8):
+		grid.fill_box(Vector3i(x, 0, 1), Vector3i(x + 1, 1, 1 + mini(x, 8 - x)), BlockType.GRAY)
+	var path: Array = grid.find_path(Vector3i(0, 0, 1), [Vector3i(9, 0, 1)]).get("path", [])
+	var is_level := path.all(func(cell: Vector3i) -> bool: return cell.z == 1)
+	_expect(path.size() == 11 and is_level, "path goes around a hill: %s" % [path])
+
+
+## On flat ground with the standing cells at z = 5, cells 2 levels below to 2
+## above that are in reach.
+func _check_reach() -> void:
+	var grid := BlockGrid.create(Vector3i(3, 3, 12))
+	grid.fill_box(Vector3i.ZERO, Vector3i(3, 3, 5), BlockType.GRAY)
+	var levels := range(12).filter(func(z: int) -> bool: return grid.is_in_reach(Vector3i(1, 1, z)))
+	_expect(levels == [3, 4, 5, 6, 7], "levels in reach from level 5: %s" % [levels])

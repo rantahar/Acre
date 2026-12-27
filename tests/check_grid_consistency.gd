@@ -3,7 +3,7 @@
 ## Runs a steward working the patch orders on a generated map with water
 ## flowing.
 ## After every block change, checks that the renderer draws exactly the grid's
-## blocks and that the block counts, with the carried block and leaving out
+## blocks and that the block counts, with the carried blocks and leaving out
 ## water bundles (made from carried water), stay the same. Succeeds when the
 ## patch is first watered; exits with code 1 on a mismatch or if that does not
 ## happen within [constant MAX_SECONDS].
@@ -90,8 +90,8 @@ func _process(_delta: float) -> bool:
 	return false
 
 
-## Checks that the drawn blocks equal the grid's, and the block counts with a
-## carried block equal the starting counts.
+## Checks that the drawn blocks equal the grid's, and the block counts with the
+## carried blocks equal the starting counts.
 func _check() -> void:
 	var drawn := _renderer.drawn_blocks()
 	var blocks := 0
@@ -110,8 +110,9 @@ func _check() -> void:
 	var counts := _counts()
 	# BLUE in the hands is carried water, not a block; water bundles are made
 	# from carried water.
-	if _steward.carrying != BlockType.EMPTY and _steward.carrying != BlockType.BLUE:
-		counts[_steward.carrying] = counts.get(_steward.carrying, 0) + 1
+	for type in _steward.carried_types:
+		if type != BlockType.BLUE:
+			counts[type] = counts.get(type, 0) + 1
 	counts.erase(BlockType.WATER_BUNDLE)
 	if counts != _start_counts:
 		_fail("block counts changed: %s, at start %s" % [counts, _start_counts])

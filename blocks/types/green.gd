@@ -4,9 +4,11 @@
 ## soil block; at 0 or below it turns brown. A green block with an empty cell
 ## above, holding no visible water, grows a bush there if at least
 ## [constant BUSH_WATER_NEIGHBOURS] of its 26 neighbours hold visible water, at
-## least [constant BUSH_GREEN_NEIGHBOURS] are green and none is a leaf; it
-## plants a tree there if its level is [constant TREE_GROUNDWATER] and no green
-## neighbour's is higher.
+## least [constant BUSH_GREEN_NEIGHBOURS] are green and none is a leaf. It
+## plants a small tree there if it is the middle of a plus sign of green blocks
+## (all four side neighbours are green), its level is
+## [constant TREE_GROUNDWATER] and no green neighbour's is higher: a watered
+## spot, not the band along the river.
 class_name GreenBlock
 extends SoilBlock
 
@@ -60,6 +62,7 @@ func _grow_plants(cells: Array[Vector3i], rules: BlockRules) -> bool:
 	var grid := rules.grid
 	var open_counts := grid.count_neighbours_each(cells, BlockType.EMPTY, BlockGrid.ABOVE_NEIGHBOUR)
 	var green_counts := grid.count_neighbours_each(cells, BlockType.GREEN, BlockGrid.ALL_NEIGHBOURS)
+	var side_green_counts := grid.count_neighbours_each(cells, BlockType.GREEN, BlockGrid.SIDE_NEIGHBOURS)
 	var highest_levels := grid.max_neighbour_state_each(cells, BlockType.GREEN, GROUNDWATER_STATE, BlockGrid.ALL_NEIGHBOURS)
 	var water_counts := grid.count_water_neighbours_each(cells, BlockGrid.ALL_NEIGHBOURS)
 	var changed := false
@@ -73,7 +76,8 @@ func _grow_plants(cells: Array[Vector3i], rules: BlockRules) -> bool:
 		if is_bush_spot:
 			LeafBlock.grow(cell + UP, 0, rules)
 			changed = true
-		elif grid.get_state(cell, GROUNDWATER_STATE) == TREE_GROUNDWATER and highest_levels[i] <= TREE_GROUNDWATER:
+		elif side_green_counts[i] == SIDE_OFFSETS.size() \
+				and grid.get_state(cell, GROUNDWATER_STATE) == TREE_GROUNDWATER and highest_levels[i] <= TREE_GROUNDWATER:
 			WoodBlock.plant(cell + UP, rules)
 			changed = true
 	return changed

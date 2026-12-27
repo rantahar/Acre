@@ -42,7 +42,7 @@ func _ready() -> void:
 	_rules = BlockRules.new(_grid, _water)
 	var centre := Vector3i(MAP_SIZE.x / 2, MAP_SIZE.y / 2, generator.base_height)
 	_camera.focus_on(BlockRenderer.to_world(centre))
-	_add_order_tools()
+	_add_order_tools(generator.supply_centre)
 	_add_steward(Vector2i(centre.x, centre.y), generator.supply_centre)
 
 
@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 
 
 ## Places a steward on top of a column, working the orders, with the patch
-## orders for that column.
+## orders for that column and the house orders.
 ##
 ## [param column]: The column.
 ## [param supply_centre]: Centre cell of the supply area's top layer.
@@ -78,18 +78,25 @@ func _add_steward(column: Vector2i, supply_centre: Vector3i) -> void:
 	var steward := Steward.new(_grid, _water, cell)
 	var job := OrderJob.new(_grid, supply_centre)
 	job.planners.append(PatchOrders.new(_grid, column))
+	job.planners.append(HouseOrders.new(_grid, supply_centre))
 	steward.job = job
 	steward.blocks_changed.connect(_renderer.show_grid.bind(_grid))
 	steward.blocks_changed.connect(_order_renderer.show_orders.bind(_grid))
 	add_child(steward)
 
 
-## Adds the order renderer, and the order tools on a layer above the view.
-func _add_order_tools() -> void:
+## Adds the order renderer, a second one for the preview of a drag, and the
+## order tools on a layer above the view.
+##
+## [param supply_centre]: Centre cell of the supply area's top layer.
+func _add_order_tools(supply_centre: Vector3i) -> void:
 	_order_renderer = OrderRenderer.new()
 	add_child(_order_renderer)
+	var preview_renderer := OrderRenderer.new()
+	add_child(preview_renderer)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var tools := OrderTools.new(_grid, _camera)
+	var tools := OrderTools.new(_grid, _camera, supply_centre)
 	tools.orders_changed.connect(_order_renderer.show_orders.bind(_grid))
+	tools.preview_changed.connect(preview_renderer.show_cells)
 	layer.add_child(tools)

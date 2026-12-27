@@ -1,8 +1,8 @@
 ## Order renderer: draws the orders on a BlockGrid as see-through boxes.
 ##
 ## A remove order is a red box a little larger than its block; a build order
-## is a box in the wanted block type's colour in its empty cell. It only
-## reads the grid.
+## is a box in the wanted block type's colour in its empty cell. A second
+## instance previews a drag with [method show_cells]. It only reads the grid.
 class_name OrderRenderer
 extends MultiMeshInstance3D
 
@@ -30,6 +30,15 @@ func _init() -> void:
 	multimesh.mesh = box
 
 
+## Colour of a build order's box.
+##
+## [param type]: The block type to build.
+##
+## Returns: The type's colour, see-through.
+static func build_color(type: int) -> Color:
+	return Color(BlockType.block(type).color, BUILD_ALPHA)
+
+
 ## Replaces what is drawn with the orders on a grid.
 ##
 ## [param grid]: The grid whose orders to draw.
@@ -38,9 +47,25 @@ func show_orders(grid: BlockGrid) -> void:
 	multimesh.instance_count = cells.size()
 	for i in cells.size():
 		var cell: Vector3i = cells[i]
-		multimesh.set_instance_transform(i, Transform3D(Basis(), BlockRenderer.to_world(cell)))
-		var color := REMOVE_COLOR
-		if grid.get_order(cell) == BlockGrid.ORDER_BUILD:
-			color = BlockType.block(grid.get_order_type(cell)).color
-			color.a = BUILD_ALPHA
-		multimesh.set_instance_color(i, color)
+		var is_build := grid.get_order(cell) == BlockGrid.ORDER_BUILD
+		_set_box(i, cell, build_color(grid.get_order_type(cell)) if is_build else REMOVE_COLOR)
+
+
+## Replaces what is drawn with boxes of one colour, as a preview of orders.
+##
+## [param cells]: The cells to draw boxes in.
+## [param color]: The colour.
+func show_cells(cells: Array[Vector3i], color: Color) -> void:
+	multimesh.instance_count = cells.size()
+	for i in cells.size():
+		_set_box(i, cells[i], color)
+
+
+## Places and colours one box.
+##
+## [param index]: Index of the box.
+## [param cell]: The cell it is drawn in.
+## [param color]: Its colour.
+func _set_box(index: int, cell: Vector3i, color: Color) -> void:
+	multimesh.set_instance_transform(index, Transform3D(Basis(), BlockRenderer.to_world(cell)))
+	multimesh.set_instance_color(index, color)

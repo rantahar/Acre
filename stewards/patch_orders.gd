@@ -25,7 +25,7 @@ const NO_CELL := Vector3i(-1, -1, -1)
 ## [param centre]: The column (x, y) to build on.
 func _init(grid: BlockGrid, centre: Vector2i) -> void:
 	_grid = grid
-	_stone = _ground(centre)
+	_stone = OrderJob.ground_cell(grid, centre)
 
 
 ## The cell of the patch's dirt block.
@@ -46,7 +46,9 @@ func is_watered() -> bool:
 
 ## Adds the orders the patch needs now: the stone, else the dirt and a dirt
 ## block to take it from, else a water bundle if the dirt is dry.
-func update() -> void:
+##
+## [param _steward]: Unused.
+func update(_steward: Steward) -> void:
 	if _grid.get_block(_stone) != BlockType.GRAY:
 		_order_build(_stone, BlockType.GRAY)
 		return
@@ -93,16 +95,3 @@ func _is_dirt_dry() -> bool:
 	var dirt := dirt_cell()
 	return _grid.get_state(dirt, SoilBlock.WATERING_STATE) == 0 \
 		and _grid.get_block(dirt + Block.UP) != BlockType.WATER_BUNDLE
-
-
-## The empty cell above the top block of a column, searching down from the top.
-##
-## [param column]: The column (x, y).
-##
-## Returns: The cell above the top block; z = 0 for an empty column.
-func _ground(column: Vector2i) -> Vector3i:
-	# Cells outside the grid read as empty.
-	var cell := Vector3i(column.x, column.y, _grid.size.z)
-	while cell.z > 0 and _grid.get_block(cell - Block.UP) == BlockType.EMPTY:
-		cell.z -= 1
-	return cell

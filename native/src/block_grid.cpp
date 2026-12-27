@@ -15,7 +15,7 @@ using namespace godot;
 // Side neighbour offsets (x, y): the four cells next to a cell on its level.
 static const int SIDES[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 // Levels below and above its own cell that a steward reaches into a side cell.
-static const int REACH_DOWN = 1;
+static const int REACH_DOWN = 2;
 static const int REACH_UP = 2;
 
 void BlockGrid::_bind_methods() {
@@ -54,9 +54,12 @@ void BlockGrid::_bind_methods() {
 	BIND_CONSTANT(ORDER_NONE);
 	BIND_CONSTANT(ORDER_REMOVE);
 	BIND_CONSTANT(ORDER_BUILD);
+	BIND_CONSTANT(STEP_COST);
+	BIND_CONSTANT(CLIMB_COST);
 	ClassDB::bind_method(D_METHOD("can_stand", "cell"), &BlockGrid::can_stand);
 	ClassDB::bind_method(D_METHOD("find_blocks", "type"), &BlockGrid::find_blocks);
 	ClassDB::bind_method(D_METHOD("find_loose_blocks", "types"), &BlockGrid::find_loose_blocks);
+	ClassDB::bind_method(D_METHOD("is_in_reach", "cell"), &BlockGrid::is_in_reach);
 	ClassDB::bind_method(D_METHOD("is_loose", "cell"), &BlockGrid::is_loose);
 	ClassDB::bind_method(D_METHOD("set_loose", "cell", "is_block_loose"), &BlockGrid::set_loose);
 	ClassDB::bind_method(D_METHOD("set_order", "cell", "order", "build_type", "priority"), &BlockGrid::set_order);
@@ -451,21 +454,24 @@ TypedArray<Vector3i> BlockGrid::find_loose_blocks(const PackedByteArray &types) 
 				if (z + 1 < size.z && cells[index(x, y, z + 1)].type != 0) {
 					continue;
 				}
-				bool reachable = false;
-				for (int s = 0; s < 4 && !reachable; s++) {
-					int sx = x + SIDES[s][0];
-					int sy = y + SIDES[s][1];
-					for (int sz = z - REACH_UP; sz <= z + REACH_DOWN && !reachable; sz++) {
-						reachable = inside(sx, sy, sz) && cells[index(sx, sy, sz)].standable;
-					}
-				}
-				if (reachable) {
+				if (is_in_reach(Vector3i(x, y, z))) {
 					found.push_back(Vector3i(x, y, z));
 				}
 			}
 		}
 	}
 	return found;
+}
+
+bool BlockGrid::is_in_reach(Vector3i cell) const {
+	for (const auto &side : SIDES) {
+		for (int dz = -REACH_UP; dz <= REACH_DOWN; dz++) {
+			if (can_stand(cell + Vector3i(side[0], side[1], dz))) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bool BlockGrid::has_head_room(Vector3i a, Vector3i b) const {
@@ -501,14 +507,14 @@ Dictionary BlockGrid::find_path(Vector3i from, const Array &targets) const {
 	auto cell_of = [&](int64_t i) {
 		return Vector3i(int(i % size.x), int((i / size.x) % size.y), int(i / (int64_t(size.x) * size.y)));
 	};
-	std::vector<int32_t> cost(n, -1);  // path length, -1 if not reached
+	std::vector<int32_t> cost(n, -1);  // path cost, -1 if not reached
 	std::vector<int32_t> came_from(n, -1);  // previous cell, -1 for `from`
 	std::vector<char> closed(n, 0);
-	std::vector<std::vector<int32_t>> buckets;  // path length -> cells
-	// Adds a cell to the bucket of a path length, growing the buckets if needed.
+	std::vector<std::vector<int32_t>> buckets;  // path cost -> cells
+	// Adds a cell to the bucket of a path cost, growing the buckets if needed.
 	//
 	// [param i]: Index of the cell in `cells`.
-	// [param f]: Path length of the cell, which picks the bucket.
+	// [param f]: Path cost of the cell, which picks the bucket.
 	auto push = [&](int64_t i, int f) {
 		if (size_t(f) >= buckets.size()) {
 			buckets.resize(f + 1);
@@ -549,11 +555,11 @@ Dictionary BlockGrid::find_path(Vector3i from, const Array &targets) const {
 						continue;
 					}
 					int64_t j = index(next.x, next.y, next.z);
-					int length = cost[i] + 1;
-					if (!closed[j] && (cost[j] < 0 || length < cost[j])) {
-						cost[j] = length;
+					int next_cost = cost[i] + (dz > 0 ? CLIMB_COST : STEP_COST);
+					if (!closed[j] && (cost[j] < 0 || next_cost < cost[j])) {
+						cost[j] = next_cost;
 						came_from[j] = int32_t(i);
-						push(j, length);
+						push(j, next_cost);
 					}
 				}
 			}

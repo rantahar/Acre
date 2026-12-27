@@ -8,7 +8,7 @@ its block is loose and its order (remove, or build a type, with a priority),
 neighbour queries (counts per type; the highest, lowest and summed state over
 neighbours of a type; and, asking the grid's `Water`, the number of
 neighbours holding visible water and their water summed), the scans for blocks of a type and for loose
-blocks, and the breadth-first path search, which stewards run on worker
+blocks, and the cheapest-path search, which stewards run on worker
 threads; and the water (`Water`), the amount of water in each cell and its
 flows by pressure, updated every tick. GDScript creates the grid with
 `BlockGrid.create`; the grid creates its water with it and owns it

@@ -1,7 +1,8 @@
-## Cell picker: finds the block under a point on the screen.
+## Cell picker: finds the block or order under a point on the screen.
 ##
 ## Follows the camera ray through the grid cell by cell (a voxel walk in grid
-## coordinates, where every cell is a unit cube) to the first block, and
+## coordinates, where every cell is a unit cube) to the first cell that counts as
+## a hit, and
 ## reports the face it entered through.
 class_name CellPicker
 extends RefCounted
@@ -10,15 +11,17 @@ extends RefCounted
 const MAX_STEPS := 1000
 
 
-## Finds the first block along the camera ray through a screen point.
+## Finds the first hit cell along the camera ray through a screen point.
 ##
 ## [param grid]: The block grid.
 ## [param camera]: The camera.
 ## [param screen_point]: The point, in viewport pixels.
+## [param is_hit]: Callable(Vector3i) -> bool, whether an empty cell inside the
+## grid counts as a hit too; by default only blocks do.
 ##
-## Returns: {"cell": the block's cell, "normal": the offset from it to the
-## cell the ray came from}, or an empty Dictionary if the ray hits no block.
-static func pick(grid: BlockGrid, camera: Camera3D, screen_point: Vector2) -> Dictionary:
+## Returns: {"cell": the hit cell, "normal": the offset from it to the cell
+## the ray came from}, or an empty Dictionary if nothing is hit.
+static func pick(grid: BlockGrid, camera: Camera3D, screen_point: Vector2, is_hit := Callable()) -> Dictionary:
 	var origin := _to_grid(camera.project_ray_origin(screen_point)) + Vector3(0.5, 0.5, 0.5)
 	var direction := _to_grid(camera.project_ray_normal(screen_point)).normalized()
 	var cell := Vector3i(floori(origin.x), floori(origin.y), floori(origin.z))
@@ -35,7 +38,7 @@ static func pick(grid: BlockGrid, camera: Camera3D, screen_point: Vector2) -> Di
 			crossing_gap[axis] = absf(1.0 / direction[axis])
 	var normal := Vector3i.ZERO
 	for step_index in MAX_STEPS:
-		if grid.contains(cell) and grid.get_block(cell) != BlockType.EMPTY:
+		if grid.contains(cell) and (grid.get_block(cell) != BlockType.EMPTY or (is_hit.is_valid() and is_hit.call(cell))):
 			return {"cell": cell, "normal": normal}
 		var axis := 0
 		if next_crossing.y < next_crossing[axis]:

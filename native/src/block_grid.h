@@ -36,8 +36,8 @@ struct Cell {
 	// Whether a steward can stand here.
 	bool standable = false;
 	// Whether the block is loose: free for stewards to take and build with
-	// (generated rocks and supply blocks, stored blocks). Terrain and placed
-	// blocks are not. False once the cell is empty.
+	// (generated rocks, blocks made on the supply platform, stored blocks).
+	// Terrain and placed blocks are not. False once the cell is empty.
 	bool loose = false;
 	// Order kind: BlockGrid::ORDER_NONE, ORDER_REMOVE or ORDER_BUILD.
 	uint8_t order = 0;
@@ -147,6 +147,10 @@ public:
 	static constexpr int ORDER_NONE = 0;
 	static constexpr int ORDER_REMOVE = 1;
 	static constexpr int ORDER_BUILD = 2;
+	// Path cost of a step to a side cell on the same level or one down.
+	static constexpr int STEP_COST = 3;
+	// Path cost of a step to a side cell one level up, 1.67 level steps.
+	static constexpr int CLIMB_COST = 5;
 
 	// Creates an empty grid with its water, empty too (get_water).
 	//
@@ -343,8 +347,7 @@ public:
 	// Returns: the cells holding it, x fastest, then y, then z.
 	TypedArray<Vector3i> find_blocks(int type) const;
 	// Finds loose blocks of the given types (is_loose) with nothing on top,
-	// that a steward can reach from a standable side neighbour, one level
-	// down to two up.
+	// that are in a steward's reach (is_in_reach).
 	//
 	// [param types]: The block types to look for.
 	//
@@ -363,6 +366,14 @@ public:
 	// [param cell]: The cell, inside the grid.
 	// [param is_block_loose]: Whether the block is loose.
 	void set_loose(Vector3i cell, bool is_block_loose);
+	// Whether a steward could reach a cell from somewhere: it can stand in a
+	// side cell at most two levels below or above it. Does not tell whether it
+	// can walk there; find_path does.
+	//
+	// [param cell]: The cell.
+	//
+	// Returns: true if there is such a place to stand.
+	bool is_in_reach(Vector3i cell) const;
 	// Gives a cell an order, replacing any it had. The grid clears an order
 	// once it is met: a remove order when the cell becomes empty, a build
 	// order when the cell gets the wanted type.
@@ -394,8 +405,10 @@ public:
 	//
 	// Returns: the cells, x fastest, then y, then z.
 	TypedArray<Vector3i> find_orders() const;
-	// Finds the shortest walk from a cell to a cell with one of the targets in
-	// reach (a side cell, one level down to two up), by breadth-first search. Safe to call from a worker thread.
+	// Finds the cheapest walk from a cell to a cell with one of the targets in
+	// reach (a side cell, two levels down to two up), searching outward by path
+	// cost: STEP_COST per step, CLIMB_COST for a step up. Safe to call from a
+	// worker thread.
 	//
 	// [param from]: The cell to start from.
 	// [param targets]: The target cells, as Vector3i.

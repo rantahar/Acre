@@ -4,14 +4,21 @@
 ## Orders live on the grid ([method BlockGrid.set_order]): remove a block, or
 ## build a block of a type in an empty cell. Player orders have priority
 ## [constant PLAYER_PRIORITY], automatic orders [constant AUTOMATIC_PRIORITY].
-## With empty hands the steward takes the nearest block it may take at the
-## highest priority that has one: a block ordered removed, or material for an
-## open build order (a loose block of the wanted type, a block of that type
-## ordered removed, or water for a water bundle). With a block in hand it
-## builds it into the nearest open build order for its type; with none, it
-## stores it as a loose block on free ground beside the supply area. Stewards
-## take no other blocks. Before each errand the job asks its
-## [member planners] to add their automatic orders.
+## A steward fills its hands, then brings the load out, and only then fetches
+## more. Filling, it takes the nearest block it may take at the highest priority
+## that has one, up to [constant Steward.MAX_BLOCKS]: a block ordered removed, or
+## material for open build orders it does not carry enough for yet (a loose block
+## of the wanted type or a block of that type ordered removed). Water for a water
+## bundle is taken with empty hands and is a load of its own. It stops filling
+## for a lower priority than the build orders its load serves. Then it builds
+## into the nearest open build orders for the types it carries, and stores what
+## is left as loose blocks on free ground beside the supply area. Stewards take
+## no other blocks. Orders a steward cannot reach are passed over: those with no
+## place to stand beside them ([method BlockGrid.is_in_reach]) and those it
+## lately found no path to ([method Steward.can_try]). A change that
+## would cut the steward off from the supply area is undone and its order
+## cancelled ([WayBack]). Before each errand the job asks its [member planners] to add
+## their automatic orders.
 class_name OrderJob
 extends RefCounted
 
@@ -23,14 +30,15 @@ const AUTOMATIC_PRIORITY := -1
 ## from the supply area's centre column; the supply area itself is within 1.
 const STORE_RADIUS := 5
 
-## Objects with update() -> void that add automatic orders, such as
-## [PatchOrders]; asked before each errand.
+## Objects with update(steward: Steward) -> void that add automatic orders,
+## such as [PatchOrders]; asked before each errand of a steward.
 var planners: Array = []
 
 var _grid: BlockGrid
 var _water: Water
 ## Centre cell of the supply area's top layer.
 var _supply_centre: Vector3i
+var _way_back: WayBack
 
 
 ## Creates the job.
@@ -42,18 +50,26 @@ func _init(grid: BlockGrid, supply_centre: Vector3i) -> void:
 	_grid = grid
 	_water = grid.get_water()
 	_supply_centre = supply_centre
+	_way_back = WayBack.new(grid, supply_centre)
 
 
-## Gives a steward its next errand: deliver what it carries, or take a block
-## or water for the highest-priority orders it can work on.
+## Gives a steward its next errand: take another block or water for its load, or
+## deliver from the load once it is full or nothing more can be taken. A player
+## order it may be able to reach ends its idle time.
 ##
 ## [param steward]: The idle steward.
 func next(steward: Steward) -> void:
+	if _reachable_orders(steward).any(func(cell: Vector3i) -> bool: return _grid.get_order_priority(cell) >= PLAYER_PRIORITY):
+		steward.restart_idle()
 	for planner in planners:
-		planner.update()
-	if steward.carrying == BlockType.EMPTY:
-		_take_for_orders(steward)
-	else:
+		planner.update(steward)
+	if steward.carried_types.is_empty():
+		steward.is_delivering = false
+	elif not steward.has_room():
+		steward.is_delivering = true
+	if not steward.is_delivering and not _take_for_orders(steward):
+		steward.is_delivering = true
+	if steward.is_delivering:
 		_deliver(steward)
 
 
@@ -72,50 +88,82 @@ static func available_types(grid: BlockGrid) -> Array[int]:
 
 
 ## Sends a steward for the nearest block or water it may take at the highest
-## priority that has any.
+## priority that has any, but not below the priority of open build orders for
+## what it already carries.
 ##
-## [param steward]: The steward, hands empty.
-func _take_for_orders(steward: Steward) -> void:
+## [param steward]: The steward, with room for a block.
+##
+## Returns: False if there is nothing to take.
+func _take_for_orders(steward: Steward) -> bool:
 	var orders_by_priority := {}
-	for cell in _grid.find_orders():
+	for cell: Vector3i in _reachable_orders(steward):
 		orders_by_priority.get_or_add(_grid.get_order_priority(cell), []).append(cell)
 	var priorities := orders_by_priority.keys()
 	priorities.sort()
 	priorities.reverse()
 	for priority in priorities:
-		var targets := _takeable_cells(orders_by_priority[priority])
+		var orders: Array = orders_by_priority[priority]
+		var wanted_types := _wanted_types(orders, steward.carried_types)
+		var targets := _takeable_cells(orders, wanted_types).filter(steward.can_try)
 		if not targets.is_empty():
-			steward.run_errand(targets, _is_takeable.bind(_wanted_types(orders_by_priority[priority])), _take.bind(steward))
-			return
+			return steward.run_errand(targets, _is_takeable.bind(wanted_types), _take.bind(steward))
+		if orders.any(_is_open_build.bind(steward.carried_types)):
+			return false
+	return false
 
 
-## Sends a steward to build what it carries into the nearest open build order
-## for it, or to store a block with no such order.
+## Sends a steward to build from its load into the nearest open build order for
+## a type it carries, or to store a block when there is no such order.
 ##
-## [param steward]: The steward, carrying a block or water.
+## [param steward]: The steward, carrying blocks or water.
 func _deliver(steward: Steward) -> void:
-	var build_type := BlockType.WATER_BUNDLE if steward.carrying == BlockType.BLUE else steward.carrying
-	var spots := _open_builds(build_type)
+	var is_water := steward.carried_types.has(BlockType.BLUE)
+	var build_types := steward.carried_types
+	if is_water:
+		build_types = [BlockType.WATER_BUNDLE]
+	var spots := _reachable_orders(steward).filter(_is_open_build.bind(build_types))
 	if not spots.is_empty():
-		var action := steward.pour if build_type == BlockType.WATER_BUNDLE else steward.place
-		steward.run_errand(spots, _is_open_build.bind(build_type), action)
-	elif build_type != BlockType.WATER_BUNDLE:
-		steward.run_errand(_store_spots(), _is_store_spot, steward.put_down)
+		steward.run_errand(spots, _is_open_build.bind(build_types), _build.bind(steward))
+	elif not is_water and not steward.carried_types.is_empty():
+		steward.run_errand(_store_spots().filter(steward.can_try), _is_store_spot,
+			_way_back.try_change.bind(steward, steward.put_down.bind(steward.carried_types[-1])))
+
+
+## Builds what a cell's build order wants from a steward's load.
+##
+## [param target]: The cell with the order.
+## [param steward]: The steward.
+func _build(target: Vector3i, steward: Steward) -> void:
+	var type := _grid.get_order_type(target)
+	if type == BlockType.WATER_BUNDLE:
+		steward.pour(target)
+	else:
+		_way_back.try_change(target, steward, steward.place.bind(type))
+
+
+## Lists the orders a steward may be able to reach.
+##
+## [param steward]: The steward.
+##
+## Returns: The cells with those orders.
+func _reachable_orders(steward: Steward) -> Array:
+	return Array(_grid.find_orders()).filter(func(cell: Vector3i) -> bool:
+		return _grid.is_in_reach(cell) and steward.can_try(cell))
 
 
 ## Lists what a steward may take for some orders: the blocks ordered removed,
-## and the material for the open build orders among them.
+## and the material for open build orders.
 ##
 ## [param orders]: Cells with orders of one priority.
+## [param wanted_types]: The types to take for build orders.
 ##
 ## Returns: The cells to take a block or water from.
-func _takeable_cells(orders: Array) -> Array:
-	var wanted_types := _wanted_types(orders)
+func _takeable_cells(orders: Array, wanted_types: Array[int]) -> Array:
 	var targets := []
 	for cell: Vector3i in orders:
 		if _grid.get_order(cell) == BlockGrid.ORDER_REMOVE and _has_free_top(cell):
 			targets.append(cell)
-	for type: int in wanted_types:
+	for type in wanted_types:
 		if type == BlockType.WATER_BUNDLE:
 			targets.append_array(_water.visible_cells())
 		else:
@@ -126,16 +174,24 @@ func _takeable_cells(orders: Array) -> Array:
 	return targets
 
 
-## Lists the block types the open build orders among some orders want.
+## Lists the block types some orders' open builds want more of than a load
+## holds. Water bundles are wanted only with empty hands.
 ##
 ## [param orders]: Cells with orders.
+## [param carried_types]: Types of the blocks in the load.
 ##
 ## Returns: The wanted types, each once.
-func _wanted_types(orders: Array) -> Array[int]:
-	var wanted_types: Array[int] = []
+func _wanted_types(orders: Array, carried_types: Array[int]) -> Array[int]:
+	var build_counts := {}
 	for cell: Vector3i in orders:
 		var type := _grid.get_order_type(cell)
-		if _is_open_build(cell, type) and not wanted_types.has(type):
+		if _is_open_build(cell, [type]):
+			build_counts[type] = build_counts.get(type, 0) + 1
+	if not carried_types.is_empty():
+		build_counts.erase(BlockType.WATER_BUNDLE)
+	var wanted_types: Array[int] = []
+	for type: int in build_counts:
+		if build_counts[type] > carried_types.count(type):
 			wanted_types.append(type)
 	return wanted_types
 
@@ -167,30 +223,17 @@ func _take(target: Vector3i, steward: Steward) -> void:
 	if _water.is_visible(target):
 		steward.take_water(target)
 	else:
-		steward.pick_up(target)
+		_way_back.try_change(target, steward, steward.pick_up)
 
 
-## Lists the open build orders for a block type.
-##
-## [param type]: The block type.
-##
-## Returns: The cells of those orders.
-func _open_builds(type: int) -> Array:
-	var spots := []
-	for cell: Vector3i in _grid.find_orders():
-		if _is_open_build(cell, type):
-			spots.append(cell)
-	return spots
-
-
-## Whether a cell has a build order for a type and is still empty.
+## Whether a cell has a build order for one of some types and is still empty.
 ##
 ## [param cell]: The cell.
-## [param type]: The block type.
+## [param types]: The block types.
 ##
-## Returns: True if a block of that type can be built there.
-func _is_open_build(cell: Vector3i, type: int) -> bool:
-	return _grid.get_order(cell) == BlockGrid.ORDER_BUILD and _grid.get_order_type(cell) == type \
+## Returns: True if a block of one of those types can be built there.
+func _is_open_build(cell: Vector3i, types: Array) -> bool:
+	return _grid.get_order(cell) == BlockGrid.ORDER_BUILD and types.has(_grid.get_order_type(cell)) \
 		and _grid.get_block(cell) == BlockType.EMPTY
 
 
@@ -203,7 +246,7 @@ func _store_spots() -> Array:
 		for dx in range(-STORE_RADIUS, STORE_RADIUS + 1):
 			if maxi(absi(dx), absi(dy)) < 2:
 				continue
-			var spot := _ground(Vector2i(_supply_centre.x + dx, _supply_centre.y + dy))
+			var spot := ground_cell(_grid, Vector2i(_supply_centre.x + dx, _supply_centre.y + dy))
 			if _is_store_spot(spot):
 				spots.append(spot)
 	return spots
@@ -234,12 +277,13 @@ func _has_free_top(cell: Vector3i) -> bool:
 
 ## The empty cell above the top block of a column, searching down from the top.
 ##
+## [param grid]: The block grid.
 ## [param column]: The column (x, y).
 ##
 ## Returns: The cell above the top block; z = 0 for an empty column.
-func _ground(column: Vector2i) -> Vector3i:
+static func ground_cell(grid: BlockGrid, column: Vector2i) -> Vector3i:
 	# Cells outside the grid read as empty.
-	var cell := Vector3i(column.x, column.y, _grid.size.z)
-	while cell.z > 0 and _grid.get_block(cell - Block.UP) == BlockType.EMPTY:
+	var cell := Vector3i(column.x, column.y, grid.size.z)
+	while cell.z > 0 and grid.get_block(cell - Block.UP) == BlockType.EMPTY:
 		cell.z -= 1
 	return cell

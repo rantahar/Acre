@@ -5,7 +5,8 @@
 ## wet, that a strip of soil from a pond grows a steady green band 9 blocks
 ## wide, that groundwater falls by 1 going sideways or up and keeps its level
 ## going down, that a water bundle waters soil for a minute and turns into
-## water off soil, that bushes grow by a pond and a watered spot grows a tree,
+## water off soil, that bushes grow by a pond and no trees do, that a watered spot grows a
+## tree only in the middle of a plus sign of green blocks,
 ## and that a generated map has no green and a white
 ## supply area. Exits with code 1 if any check fails.
 ##   godot --headless --path . --script res://tests/check_block_rules.gd
@@ -173,6 +174,7 @@ func _check_water_bundle() -> void:
 		rules.update()
 	var strip := [grid.get_block(Vector3i(0, 0, 1)), grid.get_block(soil), grid.get_block(Vector3i(2, 0, 1)), grid.get_block(Vector3i(3, 0, 1))]
 	var expected := [BlockType.GREEN, BlockType.GREEN, BlockType.GREEN, BlockType.BROWN]
+	_expect(grid.find_blocks(BlockType.WOOD).is_empty(), "no tree without green on all four sides")
 	_expect(strip == expected and grid.get_state(soil, SoilBlock.GROUNDWATER_STATE) == SoilBlock.WATERED_GROUNDWATER and grid.get_state(Vector3i(2, 0, 1), SoilBlock.GROUNDWATER_STATE) == 1, "watered block green at %d, neighbours at 1, then brown (%s)" % [SoilBlock.WATERED_GROUNDWATER, strip])
 	for t in SoilBlock.WATERED_GROUNDWATER + 1:
 		rules.update()
@@ -209,10 +211,11 @@ func _check_bushes() -> void:
 	var expected: Array[Vector3i] = [Vector3i(3, 1, 3), Vector3i(1, 3, 3), Vector3i(5, 3, 3), Vector3i(3, 5, 3)]
 	expected.sort()
 	_expect(bushes == expected, "bushes beside the pond %s" % [bushes])
+	_expect(grid.find_blocks(BlockType.WOOD).is_empty(), "no trees beside the pond")
 
 
-## A water bundle on flat soil plants a small tree: a trunk of 4 wood blocks,
-## no branches, and leaves on top.
+## A water bundle on flat soil makes a plus sign of green blocks, which plants
+## a small tree: a trunk of 4 wood blocks, no branches, and leaves on top.
 func _check_tree() -> void:
 	var grid := _floor_grid(Vector3i(11, 11, 12))
 	grid.fill_box(Vector3i(0, 0, 1), Vector3i(11, 11, 2), BlockType.BROWN)

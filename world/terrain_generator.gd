@@ -221,6 +221,7 @@ func _place_supply(grid: BlockGrid, bed: Array[Vector2i], rng: RandomNumberGener
 		for z in range(_first_empty_z(grid, column), area_top):
 			grid.set_block(Vector3i(column.x, column.y, z), BlockType.GRAY)
 		grid.set_block(Vector3i(column.x, column.y, area_top), BlockType.WHITE)
+		grid.set_state(Vector3i(column.x, column.y, area_top), WhiteBlock.SUPPLY_STATE, 1)
 	return Vector3i(centre.x, centre.y, area_top)
 
 
@@ -265,3 +266,4 @@ func _scatter_rocks(grid: BlockGrid, surface: HeightMap, bed: Array[Vector2i], r
 			var top := Vector3i(x, y, surface.get_height(column))
 			if rng.randf() < rock_chance:
 				grid.set_block(top, BlockType.GRAY)
+				grid.set_loose(top, true)
