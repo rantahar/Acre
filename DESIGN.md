@@ -148,12 +148,20 @@ Planned: a way to make new block types, for example an automation block, a tea b
 - Table: 4 blocks supported by 2, green plant block on top
 
 ## Recipes
-- [Claude Opus 5.6] Built: a Recipes button beside Remove and Build lists 3 recipes (recipes/). A chosen recipe is previewed under the mouse, and a click orders all its blocks that go into empty cells. The front turns toward the supply area
-  - Basic house: a square of white walls 4 long and 3 high, with a 2 x 2 doorway in front
-  - Good house: walls 5 long and 4 high, with a 2 x 2 doorway in front and a 2 x 2 window, 1 above the floor, on each other side. An opening in a wall of 5 is half a block off the middle. The top layer is out of a steward's reach from flat ground, so it stays an open order
+- [Claude Opus 5.6] Built: a Recipes button beside Remove and Build lists 3 recipes (recipes/). A chosen recipe is previewed under the mouse, and a click orders all its blocks that go into empty cells. The front turns toward the supply area until C turns it a quarter; then it keeps that turn until another tool or recipe is chosen
+  - Basic house: a square of white walls 4 long and 3 high, with a 2 x 2 doorway in front and a flat roof of 4 x 4 blocks on top
+  - Good house: walls 5 long and 4 high, with a 2 x 2 doorway in front and a 1 x 1 window, 1 above the floor, in the middle of each other side (2 x 2 windows left too little wall), and a flat roof of 5 x 5 blocks on top. The doorway is half a block off the middle, as the wall is 5 long. The top layer of its walls is out of a steward's reach (2 up) from flat ground
   - Small tree: a plus sign of 5 dirt blocks. It needs loose dirt or dirt ordered removed. Its middle has to be watered to grow the tree, and nothing orders that yet
-  - Neither house has a roof: it would be out of reach too. Both are smaller than the 4 x 4 area in the house rule above
-- [Claude Opus 5.6] Automatic house (stewards/house_orders.gd): once the steward has had no player order it can reach for 2 minutes, a basic house is ordered at priority -1, once, on the level dry ground nearest the supply area but outside its storage. Watering the patch does not end the idle time
+  - A house must have a roof. The roofs are out of reach from flat ground, so they stay open orders until there are stairs beside the house; the recipes order none. Both houses are smaller than the 4 x 4 area in the house rule above
+- [Claude Opus 5.6] Idea, not decided: the player records their own recipes from what they built. It might make building too easy
+- [Claude Opus 5.6] Shapes: a Shape menu sets what a drag makes. A block type is always chosen, white at the start; it stays chosen when it runs out, though it leaves the Build menu. Choosing a shape or a type starts building. Both menus show icons drawn as isometric blocks (ui/block_icons.gd), shapes in the chosen type's colour, with names as tooltips. Remove makes all shapes but stairs and hollow cubes
+  - Single: one block, where the drag starts
+  - Line: a straight line along one axis
+  - Area (the shape unless another is chosen): a flat rectangle, on the ground or along a wall
+  - Stairs: a stairway 1 block wide that starts at the pressed cell and rises one block per block dragged, filled underneath (OrderDrag.stair_cells). A shape rather than a recipe, as a recipe would need many variations. 4 steps beside the good house let a steward onto its roof
+  - Cube: the drag marks a level base; after the release, moving the mouse up or down sets the height or depth, and a click gives the orders
+  - Hollow cube: the same, but only the walls and a roof (the top layer), no floor. Doors and windows are cut with Remove, which deletes the orders it starts on, or orders blocks removed once they are built. The house recipes stay, for the automatic house and as an example of a recipe
+- [Claude Opus 5.6] Automatic house (stewards/house_orders.gd): once the steward has had no player order it can reach for 2 minutes, a basic house with 3 steps of stairs beside it, which it needs to build the roof, is ordered at priority -1, once, on the level dry ground nearest the supply area but outside its storage. Watering the patch does not end the idle time
 - A recipe = a set of blocks you select and place with one command (so you don't build a house by hand)
 - Recipes do not determine interactions; block rules do
 - Templates exist but are also discovered

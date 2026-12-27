@@ -160,7 +160,8 @@ func _check_picker() -> void:
 
 ## Clicks and drags with the order tools: build clicks stack, a drag seen from
 ## above or from low down stays on the ground pointed at, one along a wall
-## orders a wall, the preview shows
+## orders a wall, Single and Line order one block and a line, the stairs tool orders a stairway,
+## Cube makes a box up or down, Hollow walls and a roof, the preview shows
 ## the same cells, the remove tool deletes orders, automatic ones too, and a
 ## right click or Escape turns the tool off, but a right drag does not.
 func _check_order_tools() -> void:
@@ -176,25 +177,108 @@ func _check_order_tools() -> void:
 	var ground := BlockRenderer.to_world(start) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 
 	camera.look_at_from_position(ground + Vector3(0.5, 15.0, 6.0), ground)
-	tools._set_tool(false, BlockType.WHITE)
+	tools._set_tool(false, true)
 	var pressed := camera.unproject_position(ground)
 	_drag(tools, pressed, pressed)
 	_drag(tools, pressed, pressed)
 	_expect(grid.find_orders() == [start, start + Block.UP], "two build clicks stack: %s" % [grid.find_orders()])
-	tools._set_tool(true, BlockType.EMPTY)
+	tools._set_tool(true, false)
 	_drag(tools, pressed, pressed)
 	_expect(grid.find_orders() == [start], "a remove click clears the top order: %s" % [grid.find_orders()])
 	_drag(tools, pressed, pressed)
 
-	tools._set_tool(false, BlockType.WHITE)
+	tools._set_tool(false, true)
 	previews.clear()
 	_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 2.0)))
 	var floor_orders := grid.find_orders()
 	_expect(floor_orders.size() == 12 and floor_orders[0] == start and floor_orders[-1] == start + Vector3i(3, 2, 0) and previews == [1, 12, 0],
 		"a drag from above orders a 4 x 3 floor: %d orders, previews %s" % [floor_orders.size(), previews])
-	tools._set_tool(true, BlockType.EMPTY)
+	tools._set_tool(true, false)
 	_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 2.0)))
 	_expect(grid.find_orders().is_empty(), "a remove drag from an order clears the floor, %d left" % grid.find_orders().size())
+
+	# Single and Line, dragged over the same 4 x 2 cells; white is chosen from the
+	# start, though there is none on this map.
+	var shape_sizes := []
+	for shape: int in [OrderTools.Shape.SINGLE, OrderTools.Shape.LINE, OrderTools.Shape.AREA]:
+		tools._turn_off()
+		tools._on_shape_chosen(shape)
+		_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 1.0)))
+		var shape_orders := grid.find_orders()
+		shape_sizes.append(shape_orders.size())
+		for cell in shape_orders:
+			shape_sizes[-1] = shape_sizes[-1] if grid.get_order_type(cell) == BlockType.WHITE else -1
+			grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
+	tools._on_build_type_chosen(BlockType.GRAY)
+	tools._turn_off()
+	_expect(shape_sizes == [1, 4, 8] and OrderJob.available_types(grid).is_empty() and tools.build_type == BlockType.GRAY, "Single, Line and Area order %s white blocks with none available; the type stays chosen" % [shape_sizes])
+
+	# Every menu item shows an icon and has its name as a tooltip.
+	grid.set_block(Vector3i(0, 0, start.z), BlockType.GRAY)
+	grid.set_loose(Vector3i(0, 0, start.z), true)
+	tools._fill_shape_menu()
+	tools._fill_build_menu()
+	var icon_counts := []
+	for menu: PopupMenu in [tools._shape_button.get_popup(), tools._build_button.get_popup()]:
+		icon_counts.append(range(menu.item_count).filter(func(i: int) -> bool:
+			var image := menu.get_item_icon(i).get_image()
+			return not image.is_invisible() and menu.get_item_text(i) == "" and menu.get_item_tooltip(i) != "").size())
+	grid.set_block(Vector3i(0, 0, start.z), BlockType.EMPTY)
+	_expect(icon_counts == [OrderTools.SHAPE_NAMES.size(), 1] and tools._build_button.icon != null, "icons in the shape and build menus: %s" % [icon_counts])
+
+	tools._on_shape_chosen(OrderTools.Shape.STAIRS)
+	_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 1.0)))
+	var stair_heights := []
+	for x in range(5, 10):
+		stair_heights.append(grid.find_orders().filter(func(cell: Vector3i) -> bool: return cell.x == x and cell.y == start.y).size())
+	var is_building := tools.is_building and not tools.is_removing()
+	tools._turn_off()
+	_expect(stair_heights == [1, 2, 3, 4, 0] and grid.find_orders().size() == 10 and is_building and not tools.is_building, "a stairs drag over 4 blocks orders columns %s" % [stair_heights])
+	for cell in grid.find_orders():
+		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
+	tools._set_tool(true, false)
+
+	# A box needs a second click, after the mouse has set its height.
+	tools._on_shape_chosen(OrderTools.Shape.CUBE)
+	var base_end := camera.unproject_position(ground + Vector3(2.0, 0.0, 1.0))
+	for is_dig: bool in [false, true]:
+		tools._set_tool(is_dig, not is_dig)
+		_drag(tools, pressed, base_end)
+		var given_early := grid.find_orders().size()
+		var levels := -1 if is_dig else 2
+		var end_point := BlockRenderer.to_world(start + Vector3i(2, 1, -1 if is_dig else 0))
+		var move := camera.unproject_position(end_point + Vector3(0.0, levels * BlockType.BLOCK_HEIGHT, 0.0)) - camera.unproject_position(end_point)
+		_drag(tools, base_end, base_end + move, MOUSE_BUTTON_NONE)
+		_drag(tools, base_end + move, base_end + move)
+		var box := grid.find_orders()
+		var corners: Array = [start + Vector3i(0, 0, -2), start + Vector3i(2, 1, -1)] if is_dig else [start, start + Vector3i(2, 1, 2)]
+		_expect(given_early == 0 and box.size() == 6 * (absi(levels) + 1) and box[0] == corners[0] and box[-1] == corners[1], "%s a box: %d orders from %s to %s" % ["digs" if is_dig else "builds", box.size(), box[0] if box else null, box[-1] if box else null])
+		for cell in box:
+			grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
+	# Hollow: walls 4 x 4 and 3 high with a roof, then a doorway cut from the orders.
+	tools._on_shape_chosen(OrderTools.Shape.HOLLOW_CUBE)
+	var is_building_hollow := tools.is_building and not tools.is_removing()
+	var hollow_end := camera.unproject_position(ground + Vector3(3.0, 0.0, 3.0))
+	var hollow_point := BlockRenderer.to_world(start + Vector3i(3, 3, 0))
+	var hollow_move := camera.unproject_position(hollow_point + Vector3(0.0, 3.0 * BlockType.BLOCK_HEIGHT, 0.0)) - camera.unproject_position(hollow_point)
+	_drag(tools, pressed, hollow_end)
+	_drag(tools, hollow_end, hollow_end + hollow_move, MOUSE_BUTTON_NONE)
+	_drag(tools, hollow_end + hollow_move, hollow_end + hollow_move)
+	var hollow_orders := grid.find_orders()
+	var layer_sizes := range(4).map(func(level: int) -> int: return hollow_orders.filter(func(cell: Vector3i) -> bool: return cell.z == start.z + level).size())
+	_expect(is_building_hollow and layer_sizes == [12, 12, 12, 16] and hollow_orders.size() == 52, "Hollow orders walls and a roof, layers %s" % [layer_sizes])
+	tools._remove_button.button_pressed = true
+	var door_point := BlockRenderer.to_world(start + Vector3i(1, 3, 0)) + Vector3(0.0, 0.0, 0.5)
+	_drag(tools, camera.unproject_position(door_point), camera.unproject_position(door_point + Vector3(1.0, BlockType.BLOCK_HEIGHT, 0.0)))
+	var is_door_open := [Vector3i(1, 3, 0), Vector3i(2, 3, 0), Vector3i(1, 3, 1), Vector3i(2, 3, 1)].all(func(offset: Vector3i) -> bool: return grid.get_order(start + offset) == BlockGrid.ORDER_NONE)
+	_expect(is_door_open and grid.find_orders().size() == 48, "a remove drag cuts a 2 x 2 doorway from the orders, %d left" % grid.find_orders().size())
+	for cell in grid.find_orders():
+		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
+	tools._on_shape_chosen(OrderTools.Shape.CUBE)
+	var is_still_removing := tools.is_removing()
+	tools._turn_off()
+	_expect(is_still_removing and tools.shape == OrderTools.Shape.AREA and not tools.is_removing(), "Remove keeps on for a cube, turning off resets the shape")
+	tools._set_tool(true, false)
 
 	# A low view: a remove drag stays on the ground it points at.
 	camera.look_at_from_position(ground + Vector3(0.5, 4.0, 15.0), ground)
@@ -206,7 +290,7 @@ func _check_order_tools() -> void:
 
 	# A wall behind the start cell.
 	grid.fill_box(Vector3i(0, 4, start.z), Vector3i(12, 5, start.z + 5), BlockType.GRAY)
-	tools._set_tool(false, BlockType.WHITE)
+	tools._set_tool(false, true)
 	var wall_point := ground + Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, -0.5)
 	_drag(tools, camera.unproject_position(wall_point), camera.unproject_position(wall_point + Vector3(3.0, 2.0 * BlockType.BLOCK_HEIGHT, 0.0)))
 	var wall_orders := grid.find_orders()
@@ -215,19 +299,19 @@ func _check_order_tools() -> void:
 		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
 
 	grid.set_order(start, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.AUTOMATIC_PRIORITY)
-	tools._set_tool(true, BlockType.EMPTY)
+	tools._set_tool(true, false)
 	_drag(tools, pressed, pressed)
 	_expect(grid.get_order(start) == BlockGrid.ORDER_NONE and grid.get_order(start - Block.UP) == BlockGrid.ORDER_NONE, "a remove click deletes an automatic order and leaves the block below")
 	_drag(tools, pressed, pressed + Vector2(30.0, 0.0), MOUSE_BUTTON_RIGHT)
 	var kept_by_drag := tools.is_removing()
 	_drag(tools, pressed, pressed, MOUSE_BUTTON_RIGHT)
 	var off_by_click := not tools.is_removing()
-	tools._set_tool(false, BlockType.WHITE)
+	tools._set_tool(false, true)
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	tools._unhandled_input(escape)
-	_expect(kept_by_drag and off_by_click and tools.build_type == BlockType.EMPTY, "tool kept by a right drag %s, off by a right click %s and Escape %s" % [kept_by_drag, off_by_click, tools.build_type == BlockType.EMPTY])
+	_expect(kept_by_drag and off_by_click and not tools.is_building, "tool kept by a right drag %s, off by a right click %s and Escape %s" % [kept_by_drag, off_by_click, not tools.is_building])
 	tools.free()
 	camera.free()
 

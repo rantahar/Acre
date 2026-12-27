@@ -1,8 +1,8 @@
 ## House orders: automatic orders for one basic house, once a steward is idle.
 ##
 ## When a steward has had no player order to work on for
-## [constant IDLE_SECONDS], the basic house ([method HouseRecipe.basic]) is
-## ordered with priority [constant OrderJob.AUTOMATIC_PRIORITY] on the level
+## [constant IDLE_SECONDS], the basic house with stairs to its roof
+## ([method HouseRecipe.basic_with_stairs]) is ordered with priority [constant OrderJob.AUTOMATIC_PRIORITY] on the level
 ## ground nearest the supply area, with its doorway facing that area. It is
 ## ordered once; with no such ground, it looks again after the same time.
 class_name HouseOrders
@@ -18,7 +18,7 @@ const PLACES_PER_SEARCH := 16
 var _grid: BlockGrid
 ## Centre cell of the supply area's top layer.
 var _supply_centre: Vector3i
-var _recipe := HouseRecipe.basic()
+var _recipe := HouseRecipe.basic_with_stairs()
 var _is_ordered := false
 ## Idle time at which to look for ground next.
 var _next_look := IDLE_SECONDS
@@ -88,9 +88,9 @@ func _house_at(cell: Vector3i) -> Dictionary[Vector3i, int]:
 	return _recipe.placed_at(cell, Recipe.turns_toward(cell, _supply_centre))
 
 
-## Whether a placed house fits: its ground, inside too, is level, dry and free
-## of orders, and so is the ground one block around it, which may be one higher
-## but not lower: the top corners would be out of reach from there.
+## Whether a placed house fits: its ground, inside too and one block around it,
+## is level, dry and free of orders. With higher ground in front, a steward
+## could not get through the doorway; with lower ground, not reach the corners.
 ##
 ## [param cell]: The cell the house is placed in.
 ## [param house_blocks]: The placed house.
@@ -113,8 +113,7 @@ func _is_site(cell: Vector3i, house_blocks: Dictionary[Vector3i, int], ground_ce
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var ground := _ground(Vector2i(x, y), ground_cells)
-			var highest_step := 0 if house_area.has_point(Vector2i(x, y)) else 1
-			if ground.z < cell.z or ground.z > cell.z + highest_step or not _is_free_ground(ground):
+			if ground.z != cell.z or not _is_free_ground(ground):
 				return false
 	return true
 
