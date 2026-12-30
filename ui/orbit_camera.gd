@@ -1,7 +1,7 @@
 ## Orbit camera: mouse-controlled view around a focus point on the ground.
 ##
-## The camera sits at [member distance] from [member focus], at angle
-## [member yaw] around the vertical axis and [member pitch] above the ground,
+## The camera sits at [member _distance] from [member _focus], at angle
+## [member _yaw] around the vertical axis and [member _pitch] above the ground,
 ## looking at the focus. Middle drag turns, right drag moves, the wheel zooms.
 ## Keys: W/A/S/D move, Q/E turn, R/F tilt, T/G zoom.
 class_name OrbitCamera
@@ -25,20 +25,20 @@ const KEY_TURN_SPEED := 1.5
 const KEY_ZOOM_FACTOR := 2.5
 
 ## Point the camera looks at and turns around.
-var focus := Vector3.ZERO
+var _focus := Vector3.ZERO
 ## Angle around the vertical axis, in radians; 0 is on the +z side.
-var yaw := 0.0
+var _yaw := 0.0
 ## Angle above the ground plane, in radians.
-var pitch := 0.7
+var _pitch := 0.7
 ## Distance from the focus point.
-var distance := 37.0
+var _distance := 37.0
 
 
 ## Looks at a point, keeping the angles and distance.
 ##
 ## [param point]: The new focus point.
 func focus_on(point: Vector3) -> void:
-	focus = point
+	_focus = point
 	_update_transform()
 
 
@@ -89,7 +89,7 @@ func _key_axis(negative: Key, positive: Key) -> float:
 ##
 ## [param factor]: Distance factor; below 1 zooms in.
 func _zoom(factor: float) -> void:
-	distance = clampf(distance * factor, MIN_DISTANCE, MAX_DISTANCE)
+	_distance = clampf(_distance * factor, MIN_DISTANCE, MAX_DISTANCE)
 	_update_transform()
 
 
@@ -97,8 +97,8 @@ func _zoom(factor: float) -> void:
 ##
 ## [param mouse_delta]: Mouse movement in pixels.
 func _turn(mouse_delta: Vector2) -> void:
-	yaw -= mouse_delta.x * ROTATE_SPEED
-	pitch = clampf(pitch + mouse_delta.y * ROTATE_SPEED, MIN_PITCH, MAX_PITCH)
+	_yaw -= mouse_delta.x * ROTATE_SPEED
+	_pitch = clampf(_pitch + mouse_delta.y * ROTATE_SPEED, MIN_PITCH, MAX_PITCH)
 	_update_transform()
 
 
@@ -106,15 +106,15 @@ func _turn(mouse_delta: Vector2) -> void:
 ##
 ## [param mouse_delta]: Mouse movement in pixels.
 func _pan(mouse_delta: Vector2) -> void:
-	var world_per_pixel := 2.0 * distance * tan(deg_to_rad(fov) / 2.0) / get_viewport().get_visible_rect().size.y
-	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
-	var away := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var world_per_pixel := 2.0 * _distance * tan(deg_to_rad(fov) / 2.0) / get_viewport().get_visible_rect().size.y
+	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	var away := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	# Up-down, one pixel covers 1 / sin(pitch) times as much ground.
-	focus += (-right * mouse_delta.x + away * mouse_delta.y / sin(pitch)) * world_per_pixel
+	_focus += (-right * mouse_delta.x + away * mouse_delta.y / sin(_pitch)) * world_per_pixel
 	_update_transform()
 
 
 ## Places the camera from the focus, angles and distance.
 func _update_transform() -> void:
-	var direction := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	look_at_from_position(focus + direction * distance, focus)
+	var direction := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
+	look_at_from_position(_focus + direction * _distance, _focus)

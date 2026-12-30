@@ -3,7 +3,7 @@
 ##
 ## Orders live on the grid ([method BlockGrid.set_order]): remove a block, or
 ## build a block of a type in an empty cell. Player orders have priority
-## [constant PLAYER_PRIORITY], automatic orders [constant AUTOMATIC_PRIORITY].
+## [constant Orders.PLAYER_PRIORITY], automatic orders [constant Orders.AUTOMATIC_PRIORITY].
 ## A steward fills its hands, then brings the load out, and only then fetches
 ## more. Filling, it takes the nearest block it may take at the highest priority
 ## that has one, up to [constant Steward.MAX_BLOCKS]: a block ordered removed, or
@@ -22,10 +22,6 @@
 class_name OrderJob
 extends RefCounted
 
-## Priority of orders the player gives.
-const PLAYER_PRIORITY := 0
-## Priority of orders a planner adds, lower than any player order.
-const AUTOMATIC_PRIORITY := -1
 ## Columns of free ground used for storage, as the largest distance (in x or y)
 ## from the supply area's centre column; the supply area itself is within 1.
 const STORE_RADIUS := 5
@@ -59,7 +55,7 @@ func _init(grid: BlockGrid, supply_centre: Vector3i) -> void:
 ##
 ## [param steward]: The idle steward.
 func next(steward: Steward) -> void:
-	if _reachable_orders(steward).any(func(cell: Vector3i) -> bool: return _grid.get_order_priority(cell) >= PLAYER_PRIORITY):
+	if _reachable_orders(steward).any(func(cell: Vector3i) -> bool: return _grid.get_order_priority(cell) >= Orders.PLAYER_PRIORITY):
 		steward.restart_idle()
 	for planner in planners:
 		planner.update(steward)
@@ -71,20 +67,6 @@ func next(steward: Steward) -> void:
 		steward.is_delivering = true
 	if steward.is_delivering:
 		_deliver(steward)
-
-
-## Lists the block types a build order can use now: those with a loose block
-## on the map, water bundles left out.
-##
-## [param grid]: The block grid.
-##
-## Returns: The block types.
-static func available_types(grid: BlockGrid) -> Array[int]:
-	var types: Array[int] = []
-	for type in BlockType.drawable_types():
-		if type != BlockType.WATER_BUNDLE and not grid.find_loose_blocks(PackedByteArray([type])).is_empty():
-			types.append(type)
-	return types
 
 
 ## Sends a steward for the nearest block or water it may take at the highest

@@ -78,7 +78,7 @@ func _process(_delta: float) -> bool:
 	if _pending:
 		_pending = false
 		_check()
-	if _patch.is_watered():
+	if _patch._is_watered():
 		print("OK: %d block changes checked, patch watered after %.1f s" % [_changes, _seconds])
 		_steward.free()
 		return true

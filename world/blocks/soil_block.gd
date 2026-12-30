@@ -32,6 +32,16 @@ func has_rules() -> bool:
 	return true
 
 
+## Whether a soil block is watered.
+##
+## [param grid]: The block grid.
+## [param cell]: The cell of the soil block.
+##
+## Returns: True while the water of a bundle keeps it wet.
+static func is_watered(grid: BlockGrid, cell: Vector3i) -> bool:
+	return grid.get_state(cell, WATERING_STATE) > 0
+
+
 ## Computes the groundwater levels the green neighbours of many cells give:
 ## the highest of the side neighbours' - 1, the one below's - 1, and the one
 ## above's.
@@ -41,7 +51,7 @@ func has_rules() -> bool:
 ##
 ## Returns: One level per cell, in the order of [param cells]; at most 0
 ## where no green neighbour gives more.
-func find_neighbour_groundwater(cells: Array[Vector3i], grid: BlockGrid) -> PackedInt32Array:
+func _find_neighbour_groundwater(cells: Array[Vector3i], grid: BlockGrid) -> PackedInt32Array:
 	var side_levels := grid.max_neighbour_state_each(cells, BlockType.GREEN, GROUNDWATER_STATE, BlockGrid.SIDE_NEIGHBOURS)
 	var above_levels := grid.max_neighbour_state_each(cells, BlockType.GREEN, GROUNDWATER_STATE, BlockGrid.ABOVE_NEIGHBOUR)
 	var below_levels := grid.max_neighbour_state_each(cells, BlockType.GREEN, GROUNDWATER_STATE, BlockGrid.BELOW_NEIGHBOUR)
@@ -62,7 +72,7 @@ func find_neighbour_groundwater(cells: Array[Vector3i], grid: BlockGrid) -> Pack
 ## Returns: The highest of [param groundwater] - 1, [param neighbour_groundwater],
 ## [constant RIVERSIDE_GROUNDWATER] when touching water and
 ## [constant WATERED_GROUNDWATER] when watered.
-func next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_water: bool, is_watered: bool) -> int:
+func _next_groundwater(groundwater: int, neighbour_groundwater: int, is_touching_water: bool, is_watered: bool) -> int:
 	var level := maxi(groundwater - 1, neighbour_groundwater)
 	if is_touching_water:
 		level = maxi(level, RIVERSIDE_GROUNDWATER)

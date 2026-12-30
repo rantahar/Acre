@@ -16,6 +16,31 @@ flows by pressure, updated every tick. GDScript creates the grid with
 source block. The water points back to the grid without keeping it alive, and
 a water kept after its grid is freed finds no cells.
 
+## API
+
+`BlockGrid`, made with `BlockGrid.create`:
+- Blocks: `get_block`, `set_block`, `fill_box`, `find_blocks`, `contains`, `size`.
+- States of a cell, meaning set by its block type: `get_state`, `set_state`.
+- Neighbours: `count_neighbours`, `max_`, `min_` and `sum_neighbour_state`,
+  `count_water_neighbours`, `sum_neighbour_water`. These and `get_state` also
+  have an `_each` form for many cells.
+- Loose blocks: `is_loose`, `set_loose`, `find_loose_blocks`.
+- Orders: `set_order`, `get_order`, `get_order_type`, `get_order_priority`,
+  `find_orders`.
+- Walking: `clearance`, `can_stand`, `is_in_reach`, `find_path`.
+- `get_water`: the grid's `Water`.
+
+`Water`:
+- `tick`: one step of flow.
+- `get_amount`, `is_wet`, `is_visible`, `holds_water`, `get_pressure`, `get_flow`.
+- `add`, `take`, `displace_up`.
+- `wet_cells`, `visible_cells`.
+
+The headers in `src/` describe each one. It uses nothing outside this folder but
+the block type numbers for water sources.
+
+## Building
+
 Build, from the project root (the C++ compiler and scons come from pixi):
 
     pixi run fetch-godot-cpp   # once: downloads godot-cpp into native/godot-cpp

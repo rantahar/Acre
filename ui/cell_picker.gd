@@ -7,6 +7,8 @@
 class_name CellPicker
 extends RefCounted
 
+## No cell.
+const NO_CELL := Vector3i(-1, -1, -1)
 ## Most cells the ray walks through before giving up.
 const MAX_STEPS := 1000
 
@@ -22,8 +24,8 @@ const MAX_STEPS := 1000
 ## Returns: {"cell": the hit cell, "normal": the offset from it to the cell
 ## the ray came from}, or an empty Dictionary if nothing is hit.
 static func pick(grid: BlockGrid, camera: Camera3D, screen_point: Vector2, is_hit := Callable()) -> Dictionary:
-	var origin := _to_grid(camera.project_ray_origin(screen_point)) + Vector3(0.5, 0.5, 0.5)
-	var direction := _to_grid(camera.project_ray_normal(screen_point)).normalized()
+	var origin := CellSpace.to_grid(camera.project_ray_origin(screen_point)) + Vector3(0.5, 0.5, 0.5)
+	var direction := CellSpace.to_grid(camera.project_ray_normal(screen_point)).normalized()
 	var cell := Vector3i(floori(origin.x), floori(origin.y), floori(origin.z))
 	var step := Vector3i(int(signf(direction.x)), int(signf(direction.y)), int(signf(direction.z)))
 	var next_crossing := Vector3.ZERO
@@ -52,11 +54,20 @@ static func pick(grid: BlockGrid, camera: Camera3D, screen_point: Vector2, is_hi
 	return {}
 
 
-## Converts a Godot position or direction to grid coordinates, the inverse
-## of [method BlockRenderer.grid_to_world].
+## Finds the cell an order goes to under the pointer: the block or order
+## pointed at when removing, the empty cell on its face when building.
 ##
-## [param world_vector]: The position or direction in Godot coordinates.
+## [param grid]: The block grid.
+## [param camera]: The camera.
+## [param screen_point]: The pointer, in viewport pixels.
+## [param is_removing]: Whether the order removes a block.
 ##
-## Returns: (x, z, y / [constant BlockType.BLOCK_HEIGHT]).
-static func _to_grid(world_vector: Vector3) -> Vector3:
-	return Vector3(world_vector.x, world_vector.z, world_vector.y / BlockType.BLOCK_HEIGHT)
+## Returns: The cell, or [constant NO_CELL].
+static func pick_order_cell(grid: BlockGrid, camera: Camera3D, screen_point: Vector2, is_removing: bool) -> Vector3i:
+	var hit := pick(grid, camera, screen_point, func(cell: Vector3i) -> bool: return grid.get_order(cell) != BlockGrid.ORDER_NONE)
+	if hit.is_empty():
+		return NO_CELL
+	if is_removing:
+		return hit["cell"]
+	var face_cell: Vector3i = hit["cell"] + hit["normal"]
+	return face_cell if grid.contains(face_cell) and grid.get_block(face_cell) == BlockType.EMPTY else NO_CELL

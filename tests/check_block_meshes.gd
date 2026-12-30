@@ -3,14 +3,14 @@
 ## For every block type, checks that the saved mesh has one surface with the
 ## same positions and normals as a fresh RoundedBlock.build, and a
 ## StandardMaterial3D of the type's colour. Run after
-## tools/generate_block_meshes.gd. Exits with code 1 if any check fails.
+## block_generator/generate_block_meshes.gd. Exits with code 1 if any check fails.
 ##
 ## Run with:
 ## godot --headless --path . --script res://tests/check_block_meshes.gd
 extends SceneTree
 
-const BlockTypeScript := preload("res://blocks/block_type.gd")
-const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
+const BlockTypeScript := preload("res://world/blocks/block_type.gd")
+const RoundedBlockScript := preload("res://world/blocks/rounded_block.gd")
 
 var _failures := 0
 

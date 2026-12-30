@@ -10,8 +10,8 @@
 ## godot --headless --path . --script res://tests/check_rounded_block.gd
 extends SceneTree
 
-const RoundedBlockScript := preload("res://blocks/rounded_block.gd")
-const BlockTypeScript := preload("res://blocks/block_type.gd")
+const RoundedBlockScript := preload("res://world/blocks/rounded_block.gd")
+const BlockTypeScript := preload("res://world/blocks/block_type.gd")
 
 ## Size and bevel pairs to check.
 const CASES := [

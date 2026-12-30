@@ -21,6 +21,14 @@ func _init() -> void:
 	super(BlockType.WHITE, "white", Color(0.92, 0.92, 0.90))
 
 
+## Makes a white block part of the supply platform.
+##
+## [param grid]: The block grid.
+## [param cell]: The cell of the white block.
+static func mark_supply(grid: BlockGrid, cell: Vector3i) -> void:
+	grid.set_state(cell, SUPPLY_STATE, 1)
+
+
 ## White blocks have rules.
 ##
 ## Returns: True.

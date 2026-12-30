@@ -1,0 +1,21 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://map_renderer/map_renderer.gd" id="1_renderer"]
+[ext_resource type="Script" path="res://map_renderer/block_renderer.gd" id="2_blocks"]
+[ext_resource type="Script" path="res://map_renderer/water_renderer.gd" id="3_water"]
+[ext_resource type="Script" path="res://map_renderer/order_renderer.gd" id="4_orders"]
+
+[node name="MapRenderer" type="Node3D"]
+script = ExtResource("1_renderer")
+
+[node name="Blocks" type="Node3D" parent="."]
+script = ExtResource("2_blocks")
+
+[node name="Water" type="Node3D" parent="."]
+script = ExtResource("3_water")
+
+[node name="Orders" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("4_orders")
+
+[node name="Preview" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("4_orders")

@@ -16,24 +16,6 @@ const _NEIGHBOURS: Array[Vector3i] = [
 @export var cull_hidden := false
 
 
-## Centre of a grid cell in Godot coordinates.
-##
-## [param cell]: The grid cell.
-##
-## Returns: The centre.
-static func to_world(cell: Vector3i) -> Vector3:
-	return grid_to_world(Vector3(cell))
-
-
-## Converts a position in grid coordinates to Godot coordinates.
-##
-## [param position]: Position in grid coordinates.
-##
-## Returns: (x, z * [constant BlockType.BLOCK_HEIGHT], y).
-static func grid_to_world(position: Vector3) -> Vector3:
-	return Vector3(position.x, position.z * BlockType.BLOCK_HEIGHT, position.y)
-
-
 ## Replaces what is drawn with the contents of a grid.
 ##
 ## [param grid]: The grid to draw.
@@ -92,7 +74,7 @@ func _make_layer(type: int, cells: Array) -> MultiMeshInstance3D:
 	multimesh.mesh = load(BlockType.mesh_path(type))
 	multimesh.instance_count = cells.size()
 	for i in cells.size():
-		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, to_world(cells[i])))
+		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, CellSpace.to_world(cells[i])))
 	var layer := MultiMeshInstance3D.new()
 	layer.name = BlockType.block(type).block_name
 	layer.set_meta("block_type", type)

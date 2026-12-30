@@ -22,44 +22,44 @@ var kind := -1
 ## Rock height of the low or flat ground, in blocks.
 var base_height := 3
 ## Rise of a [constant SLOPE] map from its low corner to its high corner.
-var slope_rise := 5.0
+var _slope_rise := 5.0
 ## Height of the mountain range on a [constant HILLSIDE] map, at its edge.
-var mountain_height := 10.0
+var _mountain_height := 10.0
 ## Fraction of the map the mountain range's slope reaches across.
-var mountain_reach := 0.8
+var _mountain_reach := 0.8
 ## Range of peak heights for the hill on a [constant HILL] map, inclusive.
-var hill_peak := Vector2i(3, 6)
+var _hill_peak := Vector2i(3, 6)
 ## Range of widths (Gaussian sigma, in blocks) for the hill.
-var hill_width := Vector2(5.0, 9.0)
+var _hill_width := Vector2(5.0, 9.0)
 ## Largest random change of the rock surface, in blocks; 0 for smooth rock.
-var roughness := 0.0
-## Noise frequency for [member roughness].
-var noise_frequency := 0.05
+var _roughness := 0.0
+## Noise frequency for [member _roughness].
+var _noise_frequency := 0.05
 ## Chance that the map has a cliff.
-var cliff_chance := 0.25
+var _cliff_chance := 0.25
 ## Height of the cliff step in blocks.
-var cliff_height := 3
+var _cliff_height := 3
 ## Most dirt layers settled on a column; a column with dirt gets one more.
-var dirt_layers := 2
+var _dirt_layers := 2
 ## Steepest step dirt stays on.
-var dirt_max_step := 2
+var _dirt_max_step := 2
 ## Least distance of the water source from the map edge.
-var source_inset := 10
+var _source_inset := 10
 ## How deep the river cuts into the soil; it cuts 1 into bare rock.
-var river_depth := 2
+var _river_depth := 2
 ## Chance per column of a loose rock on the surface.
-var rock_chance := 0.01
+var _rock_chance := 0.01
 
 ## Distance of the white supply area's middle column from the map edge.
-var supply_inset := 2
+var _supply_inset := 2
 
 ## River bed columns of the last generated map.
-var river_bed: Array[Vector2i] = []
+var _river_bed: Array[Vector2i] = []
 ## Middle cell of the white supply area of the last generated map.
 var supply_centre := Vector3i.ZERO
 
 
-## Generates a new map and sets [member river_bed] and [member supply_centre].
+## Generates a new map and sets [member _river_bed] and [member supply_centre].
 ##
 ## Returns: The new map.
 func generate() -> BlockGrid:
@@ -67,19 +67,19 @@ func generate() -> BlockGrid:
 	rng.seed = map_seed
 	var map_kind := kind if kind >= 0 else rng.randi_range(0, Kind.size() - 1)
 	var rock := _rock_map(map_kind, rng)
-	var dirt := Soil.settle(rock, dirt_layers, dirt_max_step)
+	var dirt := Soil.settle(rock, _dirt_layers, _dirt_max_step)
 	for y in size.y:
 		for x in size.x:
 			var column := Vector2i(x, y)
 			if dirt.get_height(column) > 0:
 				dirt.set_height(column, dirt.get_height(column) + 1)
 	var surface := rock.plus(dirt)
-	var source := surface.highest(source_inset)
+	var source := surface.highest(_source_inset)
 	var route := River.find_route(surface, source, rng)
 	for column in route:
 		_carve(column, rock, dirt)
 	var bed := _widen(route, rock, dirt)
-	river_bed = bed
+	_river_bed = bed
 	var grid := BlockGrid.create(size)
 	for y in size.y:
 		for x in size.x:
@@ -92,7 +92,7 @@ func generate() -> BlockGrid:
 
 
 ## Rock heights: the kind's shape plus roughness and maybe a cliff, which
-## raises one side of a random line by [member cliff_height].
+## raises one side of a random line by [member _cliff_height].
 ##
 ## [param map_kind]: A [enum Kind] value.
 ## [param rng]: Random source.
@@ -103,37 +103,37 @@ func _rock_map(map_kind: int, rng: RandomNumberGenerator) -> HeightMap:
 	var shape: Callable
 	match map_kind:
 		Kind.SLOPE:
-			shape = TerrainShapes.slope(map_size, base_height, slope_rise, rng)
+			shape = TerrainShapes.slope(map_size, base_height, _slope_rise, rng)
 		Kind.HILLSIDE:
-			shape = TerrainShapes.hillside(map_size, base_height, mountain_height, mountain_reach, rng)
+			shape = TerrainShapes.hillside(map_size, base_height, _mountain_height, _mountain_reach, rng)
 		_:
-			shape = TerrainShapes.hill(map_size, base_height, hill_peak, hill_width, rng)
+			shape = TerrainShapes.hill(map_size, base_height, _hill_peak, _hill_width, rng)
 	var noise := FastNoiseLite.new()
 	noise.seed = rng.randi()
-	noise.frequency = noise_frequency
-	var has_cliff := rng.randf() < cliff_chance
+	noise.frequency = _noise_frequency
+	var has_cliff := rng.randf() < _cliff_chance
 	var cliff_point := Vector2(rng.randf_range(0.25, 0.75) * size.x, rng.randf_range(0.25, 0.75) * size.y)
 	var cliff_normal := Vector2.from_angle(rng.randf() * TAU)
 	var rock := HeightMap.new(Vector2i(size.x, size.y))
-	var max_rock := size.z - dirt_layers - 2
+	var max_rock := size.z - _dirt_layers - 2
 	for y in size.y:
 		for x in size.x:
 			var point := Vector2(x, y)
-			var h: float = shape.call(point) + noise.get_noise_2d(x, y) * roughness
+			var h: float = shape.call(point) + noise.get_noise_2d(x, y) * _roughness
 			if has_cliff and (point - cliff_point).dot(cliff_normal) > 0.0:
-				h += cliff_height
+				h += _cliff_height
 			rock.set_height(Vector2i(x, y), clampi(roundi(h), 1, max_rock))
 	return rock
 
 
-## Cuts the river bed into a column: the soil down to [member river_depth],
+## Cuts the river bed into a column: the soil down to [member _river_depth],
 ## or 1 block of rock where there is no soil. Keeps at least 1 rock.
 ##
 ## [param column]: The column.
 ## [param rock]: Rock layer map, changed in place.
 ## [param dirt]: Dirt layer map, changed in place.
 func _carve(column: Vector2i, rock: HeightMap, dirt: HeightMap) -> void:
-	var depth := clampi(dirt.get_height(column), 1, river_depth)
+	var depth := clampi(dirt.get_height(column), 1, _river_depth)
 	for layer in [dirt, rock]:
 		var removed := mini(depth, layer.get_height(column))
 		layer.set_height(column, layer.get_height(column) - removed)
@@ -205,8 +205,8 @@ func _fill_column(grid: BlockGrid, column: Vector2i, rock: HeightMap, dirt: Heig
 func _place_supply(grid: BlockGrid, bed: Array[Vector2i], rng: RandomNumberGenerator) -> Vector3i:
 	var middle := Vector2i(size.x / 2, size.y / 2)
 	var side_centres: Array[Vector2i] = [
-		Vector2i(supply_inset, middle.y), Vector2i(size.x - 1 - supply_inset, middle.y),
-		Vector2i(middle.x, supply_inset), Vector2i(middle.x, size.y - 1 - supply_inset),
+		Vector2i(_supply_inset, middle.y), Vector2i(size.x - 1 - _supply_inset, middle.y),
+		Vector2i(middle.x, _supply_inset), Vector2i(middle.x, size.y - 1 - _supply_inset),
 	]
 	var first_side := rng.randi_range(0, side_centres.size() - 1)
 	var centre := side_centres[first_side]
@@ -221,7 +221,7 @@ func _place_supply(grid: BlockGrid, bed: Array[Vector2i], rng: RandomNumberGener
 		for z in range(_first_empty_z(grid, column), area_top):
 			grid.set_block(Vector3i(column.x, column.y, z), BlockType.GRAY)
 		grid.set_block(Vector3i(column.x, column.y, area_top), BlockType.WHITE)
-		grid.set_state(Vector3i(column.x, column.y, area_top), WhiteBlock.SUPPLY_STATE, 1)
+		WhiteBlock.mark_supply(grid, Vector3i(column.x, column.y, area_top))
 	return Vector3i(centre.x, centre.y, area_top)
 
 
@@ -264,6 +264,6 @@ func _scatter_rocks(grid: BlockGrid, surface: HeightMap, bed: Array[Vector2i], r
 			if bed.has(column):
 				continue
 			var top := Vector3i(x, y, surface.get_height(column))
-			if rng.randf() < rock_chance:
+			if rng.randf() < _rock_chance:
 				grid.set_block(top, BlockType.GRAY)
 				grid.set_loose(top, true)

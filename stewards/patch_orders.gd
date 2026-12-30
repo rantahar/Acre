@@ -1,7 +1,7 @@
 ## Patch orders: automatic orders for one wet patch of soil in the map centre.
 ##
 ## The plan behind the first steward job, given as orders of priority
-## [constant OrderJob.AUTOMATIC_PRIORITY] for an [OrderJob]: build a stone on
+## [constant Orders.AUTOMATIC_PRIORITY] for an [OrderJob]: build a stone on
 ## the ground in the centre column, then a dirt block on the stone, with a
 ## dirt block from the ground ordered removed to build it from, then a water
 ## bundle on the dirt whenever the dirt is dry. Nothing is ordered while a
@@ -31,7 +31,7 @@ func _init(grid: BlockGrid, centre: Vector2i) -> void:
 ## The cell of the patch's dirt block.
 ##
 ## Returns: The cell above the stone.
-func dirt_cell() -> Vector3i:
+func _dirt_cell() -> Vector3i:
 	return _stone + Block.UP
 
 
@@ -39,8 +39,8 @@ func dirt_cell() -> Vector3i:
 ## it waiting to soak in.
 ##
 ## Returns: True if the patch is watered.
-func is_watered() -> bool:
-	var dirt := dirt_cell()
+func _is_watered() -> bool:
+	var dirt := _dirt_cell()
 	return [BlockType.BROWN, BlockType.GREEN].has(_grid.get_block(dirt)) and not _is_dirt_dry()
 
 
@@ -52,7 +52,7 @@ func update(_steward: Steward) -> void:
 	if _grid.get_block(_stone) != BlockType.GRAY:
 		_order_build(_stone, BlockType.GRAY)
 		return
-	var dirt := dirt_cell()
+	var dirt := _dirt_cell()
 	if not [BlockType.BROWN, BlockType.GREEN].has(_grid.get_block(dirt)):
 		_order_build(dirt, BlockType.BROWN)
 		_order_dug_dirt()
@@ -68,7 +68,7 @@ func update(_steward: Steward) -> void:
 ## [param type]: The block type.
 func _order_build(cell: Vector3i, type: int) -> void:
 	if _grid.get_block(cell) == BlockType.EMPTY and _grid.get_order(cell) == BlockGrid.ORDER_NONE:
-		_grid.set_order(cell, BlockGrid.ORDER_BUILD, type, OrderJob.AUTOMATIC_PRIORITY)
+		_grid.set_order(cell, BlockGrid.ORDER_BUILD, type, Orders.AUTOMATIC_PRIORITY)
 
 
 ## Orders the dirt block nearest the patch removed, unless one is ordered or
@@ -83,7 +83,7 @@ func _order_dug_dirt() -> void:
 		if nearest_dirt == NO_CELL or (cell - _stone).length_squared() < (nearest_dirt - _stone).length_squared():
 			nearest_dirt = cell
 	if nearest_dirt != NO_CELL:
-		_grid.set_order(nearest_dirt, BlockGrid.ORDER_REMOVE, 0, OrderJob.AUTOMATIC_PRIORITY)
+		_grid.set_order(nearest_dirt, BlockGrid.ORDER_REMOVE, 0, Orders.AUTOMATIC_PRIORITY)
 		_dug = nearest_dirt
 
 
@@ -92,6 +92,6 @@ func _order_dug_dirt() -> void:
 ##
 ## Returns: True if the dirt is dry.
 func _is_dirt_dry() -> bool:
-	var dirt := dirt_cell()
-	return _grid.get_state(dirt, SoilBlock.WATERING_STATE) == 0 \
+	var dirt := _dirt_cell()
+	return not SoilBlock.is_watered(_grid, dirt) \
 		and _grid.get_block(dirt + Block.UP) != BlockType.WATER_BUNDLE

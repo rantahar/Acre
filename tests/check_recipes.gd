@@ -117,8 +117,8 @@ func _check_recipe_tool() -> void:
 	var tools := OrderTools.new(grid, camera, Vector3i(6, 0, 1))
 	root.add_child(tools)
 	var previews := []
-	tools.preview_changed.connect(func(cells: Array[Vector3i], _color: Color) -> void: previews.append(cells.size()))
-	var ground := BlockRenderer.to_world(Vector3i(6, 6, 1)) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
+	tools.preview_changed.connect(func(cells: Array[Vector3i], _order: int, _type: int) -> void: previews.append(cells.size()))
+	var ground := CellSpace.to_world(Vector3i(6, 6, 1)) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 	camera.look_at_from_position(ground + Vector3(0.5, 15.0, 6.0), ground)
 	tools._fill_recipe_menu()
 	var listed: int = tools._recipe_button.get_popup().item_count
@@ -136,7 +136,7 @@ func _check_recipe_tool() -> void:
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	tools._unhandled_input(escape)
-	_expect(listed == 3 and previews == [48, 0] and ordered == 48 and tools.recipe == null, "recipe tool: %d listed, previews %s, %d orders, off by Escape %s" % [listed, previews, ordered, tools.recipe == null])
+	_expect(listed == 3 and previews == [48, 0] and ordered == 48 and tools._recipe_tool.recipe == null, "recipe tool: %d listed, previews %s, %d orders, off by Escape %s" % [listed, previews, ordered, tools._recipe_tool.recipe == null])
 	tools.free()
 	camera.free()
 
@@ -151,10 +151,10 @@ func _check_recipe_turning() -> void:
 	# The supply area is on the -y side, so the recipe starts with 0 turns.
 	var tools := OrderTools.new(grid, camera, Vector3i(8, 0, 1))
 	root.add_child(tools)
-	var ground := BlockRenderer.to_world(Vector3i(8, 8, 1)) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
+	var ground := CellSpace.to_world(Vector3i(8, 8, 1)) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 	camera.look_at_from_position(ground + Vector3(0.5, 15.0, 6.0), ground)
 	var shown := []
-	tools.preview_changed.connect(func(cells: Array[Vector3i], _color: Color) -> void: shown.assign(cells))
+	tools.preview_changed.connect(func(cells: Array[Vector3i], _order: int, _type: int) -> void: shown.assign(cells))
 	tools._on_recipe_chosen(0)
 	var motion := InputEventMouseMotion.new()
 	motion.position = camera.unproject_position(ground)
@@ -262,13 +262,13 @@ func _check_good_house_with_stairs() -> void:
 		for dx in range(-1, 2):
 			var cell := supply_centre + Vector3i(dx, dy, 0)
 			grid.set_block(cell, BlockType.WHITE)
-			grid.set_state(cell, WhiteBlock.SUPPLY_STATE, 1)
+			WhiteBlock.mark_supply(grid, cell)
 	var house_cell := Vector3i(14, 16, 1)
-	Recipe.order(grid, HouseRecipe.good().placed_at(house_cell, Recipe.turns_toward(house_cell, supply_centre)), OrderJob.PLAYER_PRIORITY)
+	Recipe.order(grid, HouseRecipe.good().placed_at(house_cell, Recipe.turns_toward(house_cell, supply_centre)), Orders.PLAYER_PRIORITY)
 	var stairs := OrderDrag.new(house_cell + Vector3i(3, -2, 0))
 	stairs.stretch_to(stairs.start_cell + Vector3i(0, 3, 0))
 	for cell in stairs.stair_cells():
-		grid.set_order(cell, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
+		grid.set_order(cell, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
 	var rules := BlockRules.new(grid, grid.get_water())
 	var steward := Steward.new(grid, grid.get_water(), Vector3i(14, 8, 1))
 	var job := OrderJob.new(grid, supply_centre)
@@ -282,5 +282,5 @@ func _check_good_house_with_stairs() -> void:
 		if is_zero_approx(fmod(seconds, 1.0)):
 			rules.update()
 	var placed := grid.find_blocks(BlockType.WHITE).filter(func(cell: Vector3i) -> bool: return cell.y > 10).size()
-	_expect(grid.find_orders().is_empty() and placed == 92 and job._way_back.has_way(steward), "good house with stairs: %d of 92 blocks in %.0f s, %d orders left, way back %s" % [placed, seconds, grid.find_orders().size(), job._way_back.has_way(steward)])
+	_expect(grid.find_orders().is_empty() and placed == 92 and job._way_back._has_way(steward), "good house with stairs: %d of 92 blocks in %.0f s, %d orders left, way back %s" % [placed, seconds, grid.find_orders().size(), job._way_back._has_way(steward)])
 	steward.free()

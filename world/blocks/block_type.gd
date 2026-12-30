@@ -1,8 +1,8 @@
 ## Block types: the kinds of block, their saved meshes, and placing a block.
 ##
 ## A block type is a small integer stored in the grid. Each drawable type has
-## a class in blocks/types/ with its name, colour and rules, and a mesh file
-## made by tools/generate_block_meshes.gd.
+## a class in world/blocks/types/ with its name, colour and rules, and a mesh file
+## made by block_generator/generate_block_meshes.gd.
 class_name BlockType
 extends RefCounted
 
@@ -12,22 +12,22 @@ extends RefCounted
 enum { EMPTY, GREEN, BLUE, BROWN, GRAY, SOURCE, WHITE, WATER_BUNDLE, LEAF, WOOD }
 
 ## Folder holding one generated mesh per drawable block type.
-const MESH_DIR := "res://assets/blocks"
+const _MESH_DIR := "res://assets/blocks"
 
 ## Height of a block relative to its width.
 const BLOCK_HEIGHT := 1.2
 
 ## Class of each drawable type.
 const _BLOCK_SCRIPTS := {
-	GREEN: preload("res://blocks/types/green.gd"),
-	BLUE: preload("res://blocks/types/blue.gd"),
-	BROWN: preload("res://blocks/types/brown.gd"),
-	GRAY: preload("res://blocks/types/gray.gd"),
-	SOURCE: preload("res://blocks/types/source.gd"),
-	WHITE: preload("res://blocks/types/white.gd"),
-	WATER_BUNDLE: preload("res://blocks/types/water_bundle.gd"),
-	LEAF: preload("res://blocks/types/leaf.gd"),
-	WOOD: preload("res://blocks/types/wood.gd"),
+	GREEN: preload("res://world/blocks/types/green.gd"),
+	BLUE: preload("res://world/blocks/types/blue.gd"),
+	BROWN: preload("res://world/blocks/types/brown.gd"),
+	GRAY: preload("res://world/blocks/types/gray.gd"),
+	SOURCE: preload("res://world/blocks/types/source.gd"),
+	WHITE: preload("res://world/blocks/types/white.gd"),
+	WATER_BUNDLE: preload("res://world/blocks/types/water_bundle.gd"),
+	LEAF: preload("res://world/blocks/types/leaf.gd"),
+	WOOD: preload("res://world/blocks/types/wood.gd"),
 }
 
 ## The one Block of each drawable type, made on first use.
@@ -58,7 +58,7 @@ static func block(type: int) -> Block:
 ##
 ## Returns: Path of the .res file.
 static func mesh_path(type: int) -> String:
-	return "%s/%s.res" % [MESH_DIR, block(type).block_name]
+	return "%s/%s.res" % [_MESH_DIR, block(type).block_name]
 
 
 ## Puts a block into a cell, moving the water there and the water column above

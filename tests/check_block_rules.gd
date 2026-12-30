@@ -153,7 +153,7 @@ func _check_groundwater_by_height() -> void:
 	var neighbours: Array[Vector3i] = [Vector3i(0, 0, 1), Vector3i(1, 0, 0), Vector3i(1, 0, 2)]
 	for cell in neighbours:
 		grid.set_block(cell, BlockType.BROWN)
-	var levels := BrownBlock.new().find_neighbour_groundwater(neighbours, grid)
+	var levels := BrownBlock.new()._find_neighbour_groundwater(neighbours, grid)
 	_expect(levels == PackedInt32Array([4, 5, 4]), "groundwater beside, below, above a 5: %s" % [levels])
 
 
@@ -286,4 +286,4 @@ func _check_supply_area() -> void:
 			if grid.get_block(centre + Vector3i(dx, dy, 0)) == BlockType.WHITE:
 				white_count += 1
 	_expect(white_count == 9, "supply area has %d of 9 white blocks" % white_count)
-	_expect(not generator.river_bed.has(Vector2i(centre.x, centre.y)), "supply area is off the river bed")
+	_expect(not generator._river_bed.has(Vector2i(centre.x, centre.y)), "supply area is off the river bed")

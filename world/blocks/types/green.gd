@@ -35,13 +35,13 @@ func _init() -> void:
 ## Returns: True if any block turned brown or grew a plant.
 func update(cells: Array[Vector3i], rules: BlockRules) -> bool:
 	var touching_counts := rules.grid.count_water_neighbours_each(cells, BlockGrid.FACE_NEIGHBOURS)
-	var neighbour_levels := find_neighbour_groundwater(cells, rules.grid)
+	var neighbour_levels := _find_neighbour_groundwater(cells, rules.grid)
 	var groundwater_levels := rules.grid.get_state_each(cells, GROUNDWATER_STATE)
 	var waterings := rules.grid.get_state_each(cells, WATERING_STATE)
 	var changed := false
 	for i in cells.size():
 		var cell := cells[i]
-		var groundwater := next_groundwater(groundwater_levels[i], neighbour_levels[i], touching_counts[i] > 0, waterings[i] > 0)
+		var groundwater := _next_groundwater(groundwater_levels[i], neighbour_levels[i], touching_counts[i] > 0, waterings[i] > 0)
 		if groundwater > 0:
 			rules.grid.set_state(cell, GROUNDWATER_STATE, groundwater)
 			if waterings[i] > 0:

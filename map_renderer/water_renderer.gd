@@ -31,4 +31,4 @@ func show_water(water: Water, grid: BlockGrid) -> void:
 		multimesh.instance_count = maxi(cells.size(), multimesh.instance_count * 2)
 	multimesh.visible_instance_count = cells.size()
 	for i in cells.size():
-		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, BlockRenderer.to_world(cells[i])))
+		multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, CellSpace.to_world(cells[i])))

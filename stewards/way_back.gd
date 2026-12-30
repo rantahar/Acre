@@ -28,7 +28,7 @@ func _init(grid: BlockGrid, supply_centre: Vector3i) -> void:
 ## [param steward]: The steward.
 ##
 ## Returns: True if there is a path.
-func has_way(steward: Steward) -> bool:
+func _has_way(steward: Steward) -> bool:
 	return not _grid.find_path(steward.cell, _supply_cells).is_empty()
 
 
@@ -39,14 +39,14 @@ func has_way(steward: Steward) -> bool:
 ## [param change]: Callable(Vector3i) that takes the block from the cell or puts
 ## a carried one there, such as [method Steward.pick_up].
 func try_change(target: Vector3i, steward: Steward, change: Callable) -> void:
-	var had_way := has_way(steward)
+	var had_way := _has_way(steward)
 	var old_type := _grid.get_block(target)
 	var was_loose := _grid.is_loose(target)
 	var old_states: Array[int] = []
 	for state_index in BlockGrid.CELL_STATES:
 		old_states.append(_grid.get_state(target, state_index))
 	change.call(target)
-	if had_way and not has_way(steward):
+	if had_way and not _has_way(steward):
 		steward.reconsider(_undo.bind(target, steward, old_type, was_loose, old_states))
 
 

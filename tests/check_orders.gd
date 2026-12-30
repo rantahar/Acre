@@ -90,10 +90,10 @@ func _check_grid_orders() -> void:
 	var block := Vector3i(1, 1, 0)
 	var spot := Vector3i(1, 1, 1)
 	grid.set_block(block, BlockType.GRAY)
-	grid.set_order(block, BlockGrid.ORDER_REMOVE, 0, OrderJob.PLAYER_PRIORITY)
-	grid.set_order(spot, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.AUTOMATIC_PRIORITY)
+	grid.set_order(block, BlockGrid.ORDER_REMOVE, 0, Orders.PLAYER_PRIORITY)
+	grid.set_order(spot, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.AUTOMATIC_PRIORITY)
 	var listed := grid.find_orders().size() == 2 and grid.get_order_type(spot) == BlockType.WHITE \
-		and grid.get_order_priority(spot) == OrderJob.AUTOMATIC_PRIORITY
+		and grid.get_order_priority(spot) == Orders.AUTOMATIC_PRIORITY
 	grid.set_block(block, BlockType.BROWN)
 	grid.set_block(spot, BlockType.GRAY)
 	var kept := grid.get_order(block) == BlockGrid.ORDER_REMOVE and grid.get_order(spot) == BlockGrid.ORDER_BUILD
@@ -151,7 +151,7 @@ func _check_picker() -> void:
 	grid.set_block(block, BlockType.GRAY)
 	var camera := Camera3D.new()
 	root.add_child(camera)
-	camera.look_at_from_position(BlockRenderer.to_world(Vector3i(2, 2, 4)), BlockRenderer.to_world(block), Vector3.FORWARD)
+	camera.look_at_from_position(CellSpace.to_world(Vector3i(2, 2, 4)), CellSpace.to_world(block), Vector3.FORWARD)
 	var screen_centre := root.get_visible_rect().size / 2.0
 	var hit := CellPicker.pick(grid, camera, screen_centre)
 	camera.free()
@@ -172,9 +172,9 @@ func _check_order_tools() -> void:
 	var tools := OrderTools.new(grid, camera, SUPPLY_CENTRE)
 	root.add_child(tools)
 	var previews := []
-	tools.preview_changed.connect(func(cells: Array[Vector3i], _color: Color) -> void: previews.append(cells.size()))
+	tools.preview_changed.connect(func(cells: Array[Vector3i], _order: int, _type: int) -> void: previews.append(cells.size()))
 	var start := Vector3i(5, 5, 3)
-	var ground := BlockRenderer.to_world(start) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
+	var ground := CellSpace.to_world(start) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 
 	camera.look_at_from_position(ground + Vector3(0.5, 15.0, 6.0), ground)
 	tools._set_tool(false, true)
@@ -200,7 +200,7 @@ func _check_order_tools() -> void:
 	# Single and Line, dragged over the same 4 x 2 cells; white is chosen from the
 	# start, though there is none on this map.
 	var shape_sizes := []
-	for shape: int in [OrderTools.Shape.SINGLE, OrderTools.Shape.LINE, OrderTools.Shape.AREA]:
+	for shape: int in [Shapes.Kind.SINGLE, Shapes.Kind.LINE, Shapes.Kind.AREA]:
 		tools._turn_off()
 		tools._on_shape_chosen(shape)
 		_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 1.0)))
@@ -211,7 +211,7 @@ func _check_order_tools() -> void:
 			grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
 	tools._on_build_type_chosen(BlockType.GRAY)
 	tools._turn_off()
-	_expect(shape_sizes == [1, 4, 8] and OrderJob.available_types(grid).is_empty() and tools.build_type == BlockType.GRAY, "Single, Line and Area order %s white blocks with none available; the type stays chosen" % [shape_sizes])
+	_expect(shape_sizes == [1, 4, 8] and Orders.available_types(grid).is_empty() and tools._build_type == BlockType.GRAY, "Single, Line and Area order %s white blocks with none available; the type stays chosen" % [shape_sizes])
 
 	# Every menu item shows an icon and has its name as a tooltip.
 	grid.set_block(Vector3i(0, 0, start.z), BlockType.GRAY)
@@ -224,29 +224,29 @@ func _check_order_tools() -> void:
 			var image := menu.get_item_icon(i).get_image()
 			return not image.is_invisible() and menu.get_item_text(i) == "" and menu.get_item_tooltip(i) != "").size())
 	grid.set_block(Vector3i(0, 0, start.z), BlockType.EMPTY)
-	_expect(icon_counts == [OrderTools.SHAPE_NAMES.size(), 1] and tools._build_button.icon != null, "icons in the shape and build menus: %s" % [icon_counts])
+	_expect(icon_counts == [Shapes.NAMES.size(), 1] and tools._build_button.icon != null, "icons in the shape and build menus: %s" % [icon_counts])
 
-	tools._on_shape_chosen(OrderTools.Shape.STAIRS)
+	tools._on_shape_chosen(Shapes.Kind.STAIRS)
 	_drag(tools, pressed, camera.unproject_position(ground + Vector3(3.0, 0.0, 1.0)))
 	var stair_heights := []
 	for x in range(5, 10):
 		stair_heights.append(grid.find_orders().filter(func(cell: Vector3i) -> bool: return cell.x == x and cell.y == start.y).size())
-	var is_building := tools.is_building and not tools.is_removing()
+	var is_building := tools._is_building and not tools._is_removing()
 	tools._turn_off()
-	_expect(stair_heights == [1, 2, 3, 4, 0] and grid.find_orders().size() == 10 and is_building and not tools.is_building, "a stairs drag over 4 blocks orders columns %s" % [stair_heights])
+	_expect(stair_heights == [1, 2, 3, 4, 0] and grid.find_orders().size() == 10 and is_building and not tools._is_building, "a stairs drag over 4 blocks orders columns %s" % [stair_heights])
 	for cell in grid.find_orders():
 		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
 	tools._set_tool(true, false)
 
 	# A box needs a second click, after the mouse has set its height.
-	tools._on_shape_chosen(OrderTools.Shape.CUBE)
+	tools._on_shape_chosen(Shapes.Kind.CUBE)
 	var base_end := camera.unproject_position(ground + Vector3(2.0, 0.0, 1.0))
 	for is_dig: bool in [false, true]:
 		tools._set_tool(is_dig, not is_dig)
 		_drag(tools, pressed, base_end)
 		var given_early := grid.find_orders().size()
 		var levels := -1 if is_dig else 2
-		var end_point := BlockRenderer.to_world(start + Vector3i(2, 1, -1 if is_dig else 0))
+		var end_point := CellSpace.to_world(start + Vector3i(2, 1, -1 if is_dig else 0))
 		var move := camera.unproject_position(end_point + Vector3(0.0, levels * BlockType.BLOCK_HEIGHT, 0.0)) - camera.unproject_position(end_point)
 		_drag(tools, base_end, base_end + move, MOUSE_BUTTON_NONE)
 		_drag(tools, base_end + move, base_end + move)
@@ -256,10 +256,10 @@ func _check_order_tools() -> void:
 		for cell in box:
 			grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
 	# Hollow: walls 4 x 4 and 3 high with a roof, then a doorway cut from the orders.
-	tools._on_shape_chosen(OrderTools.Shape.HOLLOW_CUBE)
-	var is_building_hollow := tools.is_building and not tools.is_removing()
+	tools._on_shape_chosen(Shapes.Kind.HOLLOW_CUBE)
+	var is_building_hollow := tools._is_building and not tools._is_removing()
 	var hollow_end := camera.unproject_position(ground + Vector3(3.0, 0.0, 3.0))
-	var hollow_point := BlockRenderer.to_world(start + Vector3i(3, 3, 0))
+	var hollow_point := CellSpace.to_world(start + Vector3i(3, 3, 0))
 	var hollow_move := camera.unproject_position(hollow_point + Vector3(0.0, 3.0 * BlockType.BLOCK_HEIGHT, 0.0)) - camera.unproject_position(hollow_point)
 	_drag(tools, pressed, hollow_end)
 	_drag(tools, hollow_end, hollow_end + hollow_move, MOUSE_BUTTON_NONE)
@@ -268,16 +268,16 @@ func _check_order_tools() -> void:
 	var layer_sizes := range(4).map(func(level: int) -> int: return hollow_orders.filter(func(cell: Vector3i) -> bool: return cell.z == start.z + level).size())
 	_expect(is_building_hollow and layer_sizes == [12, 12, 12, 16] and hollow_orders.size() == 52, "Hollow orders walls and a roof, layers %s" % [layer_sizes])
 	tools._remove_button.button_pressed = true
-	var door_point := BlockRenderer.to_world(start + Vector3i(1, 3, 0)) + Vector3(0.0, 0.0, 0.5)
+	var door_point := CellSpace.to_world(start + Vector3i(1, 3, 0)) + Vector3(0.0, 0.0, 0.5)
 	_drag(tools, camera.unproject_position(door_point), camera.unproject_position(door_point + Vector3(1.0, BlockType.BLOCK_HEIGHT, 0.0)))
 	var is_door_open := [Vector3i(1, 3, 0), Vector3i(2, 3, 0), Vector3i(1, 3, 1), Vector3i(2, 3, 1)].all(func(offset: Vector3i) -> bool: return grid.get_order(start + offset) == BlockGrid.ORDER_NONE)
 	_expect(is_door_open and grid.find_orders().size() == 48, "a remove drag cuts a 2 x 2 doorway from the orders, %d left" % grid.find_orders().size())
 	for cell in grid.find_orders():
 		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
-	tools._on_shape_chosen(OrderTools.Shape.CUBE)
-	var is_still_removing := tools.is_removing()
+	tools._on_shape_chosen(Shapes.Kind.CUBE)
+	var is_still_removing := tools._is_removing()
 	tools._turn_off()
-	_expect(is_still_removing and tools.shape == OrderTools.Shape.AREA and not tools.is_removing(), "Remove keeps on for a cube, turning off resets the shape")
+	_expect(is_still_removing and tools._shape == Shapes.Kind.AREA and not tools._is_removing(), "Remove keeps on for a cube, turning off resets the shape")
 	tools._set_tool(true, false)
 
 	# A low view: a remove drag stays on the ground it points at.
@@ -298,20 +298,20 @@ func _check_order_tools() -> void:
 	for cell in wall_orders:
 		grid.set_order(cell, BlockGrid.ORDER_NONE, 0, 0)
 
-	grid.set_order(start, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.AUTOMATIC_PRIORITY)
+	grid.set_order(start, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.AUTOMATIC_PRIORITY)
 	tools._set_tool(true, false)
 	_drag(tools, pressed, pressed)
 	_expect(grid.get_order(start) == BlockGrid.ORDER_NONE and grid.get_order(start - Block.UP) == BlockGrid.ORDER_NONE, "a remove click deletes an automatic order and leaves the block below")
 	_drag(tools, pressed, pressed + Vector2(30.0, 0.0), MOUSE_BUTTON_RIGHT)
-	var kept_by_drag := tools.is_removing()
+	var kept_by_drag := tools._is_removing()
 	_drag(tools, pressed, pressed, MOUSE_BUTTON_RIGHT)
-	var off_by_click := not tools.is_removing()
+	var off_by_click := not tools._is_removing()
 	tools._set_tool(false, true)
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	tools._unhandled_input(escape)
-	_expect(kept_by_drag and off_by_click and not tools.is_building, "tool kept by a right drag %s, off by a right click %s and Escape %s" % [kept_by_drag, off_by_click, not tools.is_building])
+	_expect(kept_by_drag and off_by_click and not tools._is_building, "tool kept by a right drag %s, off by a right click %s and Escape %s" % [kept_by_drag, off_by_click, not tools._is_building])
 	tools.free()
 	camera.free()
 
@@ -375,9 +375,9 @@ func _check_steward_orders() -> void:
 	var grid := _flat_map()
 	var removed := Vector3i(16, 16, 1)
 	grid.set_block(removed, BlockType.BROWN)
-	grid.set_order(removed, BlockGrid.ORDER_REMOVE, 0, OrderJob.PLAYER_PRIORITY)
+	grid.set_order(removed, BlockGrid.ORDER_REMOVE, 0, Orders.PLAYER_PRIORITY)
 	var built := Vector3i(12, 6, 1)
-	grid.set_order(built, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
+	grid.set_order(built, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
 	var job := OrderJob.new(grid, SUPPLY_CENTRE)
 	var patch := PatchOrders.new(grid, Vector2i(18, 6))
 	job.planners.append(patch)
@@ -393,7 +393,7 @@ func _check_steward_orders() -> void:
 		seconds += STEP_SECONDS
 		if player_done_at < 0.0 and grid.get_block(removed) == BlockType.EMPTY and grid.get_block(built) == BlockType.WHITE:
 			player_done_at = seconds
-		if stone_done_at < 0.0 and grid.get_block(patch.dirt_cell() - Block.UP) == BlockType.GRAY:
+		if stone_done_at < 0.0 and grid.get_block(patch._dirt_cell() - Block.UP) == BlockType.GRAY:
 			stone_done_at = seconds
 	var stored := grid.find_loose_blocks(PackedByteArray([BlockType.BROWN]))
 	var stored_near := stored.size() == 1 and maxi(absi(stored[0].x - SUPPLY_CENTRE.x), absi(stored[0].y - SUPPLY_CENTRE.y)) <= OrderJob.STORE_RADIUS
@@ -411,10 +411,10 @@ func _check_full_loads() -> void:
 		for x in Steward.MAX_BLOCKS:
 			var cell := Vector3i(12 + x, 4, 1)
 			if is_build:
-				grid.set_order(cell, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
+				grid.set_order(cell, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
 			else:
 				grid.set_block(cell, BlockType.BROWN)
-				grid.set_order(cell, BlockGrid.ORDER_REMOVE, 0, OrderJob.PLAYER_PRIORITY)
+				grid.set_order(cell, BlockGrid.ORDER_REMOVE, 0, Orders.PLAYER_PRIORITY)
 		var steward := Steward.new(grid, grid.get_water(), Vector3i(12, 12, 1))
 		steward.job = OrderJob.new(grid, SUPPLY_CENTRE)
 		root.add_child(steward)
@@ -439,9 +439,9 @@ func _check_unreachable_orders() -> void:
 	var tower_top := Vector3i(17, 17, 6)
 	grid.fill_box(Vector3i(16, 16, 1), Vector3i(19, 19, 6), BlockType.GRAY)
 	var automatic := Vector3i(12, 6, 1)
-	grid.set_order(floating, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
-	grid.set_order(tower_top, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
-	grid.set_order(automatic, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.AUTOMATIC_PRIORITY)
+	grid.set_order(floating, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
+	grid.set_order(tower_top, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
+	grid.set_order(automatic, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.AUTOMATIC_PRIORITY)
 	var steward := Steward.new(grid, grid.get_water(), Vector3i(12, 12, 1))
 	steward.job = OrderJob.new(grid, SUPPLY_CENTRE)
 	root.add_child(steward)
@@ -484,9 +484,9 @@ func _check_way_back() -> void:
 		if is_build:
 			steward.carried_types = [BlockType.WHITE]
 			steward.is_delivering = true
-			grid.set_order(target, BlockGrid.ORDER_BUILD, BlockType.WHITE, OrderJob.PLAYER_PRIORITY)
+			grid.set_order(target, BlockGrid.ORDER_BUILD, BlockType.WHITE, Orders.PLAYER_PRIORITY)
 		else:
-			grid.set_order(target, BlockGrid.ORDER_REMOVE, 0, OrderJob.PLAYER_PRIORITY)
+			grid.set_order(target, BlockGrid.ORDER_REMOVE, 0, Orders.PLAYER_PRIORITY)
 		var job := OrderJob.new(grid, DIRT_SUPPLY_CENTRE)
 		steward.job = job
 		root.add_child(steward)
@@ -502,7 +502,7 @@ func _check_way_back() -> void:
 			elif changed_at >= 0.0 and grid.get_block(target) == old_type:
 				undone_at = seconds
 		var is_restored := grid.get_state(target, 0) == (0 if is_build else 7) and steward.carried_types.size() == int(is_build)
-		_expect(changed_at > 0.0 and is_equal_approx(undone_at - changed_at, Steward.RECONSIDER_SECONDS) and is_restored and grid.find_orders().is_empty() and job._way_back.has_way(steward),
+		_expect(changed_at > 0.0 and is_equal_approx(undone_at - changed_at, Steward.RECONSIDER_SECONDS) and is_restored and grid.find_orders().is_empty() and job._way_back._has_way(steward),
 			"%s the only step out is undone after %.1f s, order cancelled" % ["building on" if is_build else "removing", undone_at - changed_at])
 		steward.free()
 
@@ -514,7 +514,7 @@ func _check_deep_hole() -> void:
 	for z in range(1, 5):
 		for y in range(10, 14):
 			for x in range(14, 18):
-				grid.set_order(Vector3i(x, y, z), BlockGrid.ORDER_REMOVE, 0, OrderJob.PLAYER_PRIORITY)
+				grid.set_order(Vector3i(x, y, z), BlockGrid.ORDER_REMOVE, 0, Orders.PLAYER_PRIORITY)
 	var steward := Steward.new(grid, grid.get_water(), Vector3i(13, 12, 5))
 	var job := OrderJob.new(grid, DIRT_SUPPLY_CENTRE)
 	steward.job = job
@@ -526,13 +526,13 @@ func _check_deep_hole() -> void:
 		steward._process(STEP_SECONDS)
 		OS.delay_usec(200)
 		seconds += STEP_SECONDS
-		trapped_seconds = 0.0 if job._way_back.has_way(steward) else trapped_seconds + STEP_SECONDS
+		trapped_seconds = 0.0 if job._way_back._has_way(steward) else trapped_seconds + STEP_SECONDS
 		longest_trapped = maxf(longest_trapped, trapped_seconds)
 	var left := 0
 	for z in range(1, 5):
 		for y in range(10, 14):
 			for x in range(14, 18):
 				left += int(grid.get_block(Vector3i(x, y, z)) != BlockType.EMPTY)
-	_expect(job._way_back.has_way(steward) and longest_trapped <= Steward.RECONSIDER_SECONDS + STEP_SECONDS and left < 64,
+	_expect(job._way_back._has_way(steward) and longest_trapped <= Steward.RECONSIDER_SECONDS + STEP_SECONDS and left < 64,
 		"deep hole: %d of 64 blocks left and %d orders open after %.0f s, cut off for at most %.1f s" % [left, grid.find_orders().size(), seconds, longest_trapped])
 	steward.free()

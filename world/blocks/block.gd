@@ -1,6 +1,6 @@
 ## Block: one kind of block, its look and its rules.
 ##
-## Each block type is a subclass in blocks/types/. A type's rules update all
+## Each block type is a subclass in world/blocks/types/. A type's rules update all
 ## its blocks at once, once per block tick.
 class_name Block
 extends RefCounted

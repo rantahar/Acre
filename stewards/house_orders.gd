@@ -2,7 +2,7 @@
 ##
 ## When a steward has had no player order to work on for
 ## [constant IDLE_SECONDS], the basic house with stairs to its roof
-## ([method HouseRecipe.basic_with_stairs]) is ordered with priority [constant OrderJob.AUTOMATIC_PRIORITY] on the level
+## ([method HouseRecipe.basic_with_stairs]) is ordered with priority [constant Orders.AUTOMATIC_PRIORITY] on the level
 ## ground nearest the supply area, with its doorway facing that area. It is
 ## ordered once; with no such ground, it looks again after the same time.
 class_name HouseOrders
@@ -45,7 +45,7 @@ func update(steward: Steward) -> void:
 	_next_look = idle_seconds + IDLE_SECONDS
 	var house_blocks := _find_site(steward.cell)
 	if not house_blocks.is_empty():
-		Recipe.order(_grid, house_blocks, OrderJob.AUTOMATIC_PRIORITY)
+		Recipe.order(_grid, house_blocks, Orders.AUTOMATIC_PRIORITY)
 		_is_ordered = true
 
 

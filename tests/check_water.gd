@@ -217,7 +217,7 @@ func _check_river(map_seed: int) -> void:
 	var grid := generator.generate()
 	var water := grid.get_water()
 	var bed := {}
-	for column in generator.river_bed:
+	for column in generator._river_bed:
 		bed[column] = true
 	for t in 2400:
 		water.tick()

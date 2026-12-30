@@ -43,7 +43,7 @@ var carried_types: Array[int] = []
 ## [member job].
 var is_delivering := false
 ## Water units carried.
-var carried_water := 0.0
+var _carried_water := 0.0
 ## Gives errands when idle: any object with next(steward: Steward) -> void.
 var job: Object
 
@@ -88,7 +88,7 @@ func _init(grid: BlockGrid, water: Water, start: Vector3i) -> void:
 	_grid = grid
 	_water = water
 	cell = start
-	position = floor_of(start)
+	position = _floor_of(start)
 	add_child(StewardModel.new())
 
 
@@ -97,8 +97,8 @@ func _init(grid: BlockGrid, water: Water, start: Vector3i) -> void:
 ## [param grid_cell]: The cell.
 ##
 ## Returns: The floor centre in Godot coordinates.
-static func floor_of(grid_cell: Vector3i) -> Vector3:
-	return BlockRenderer.to_world(grid_cell) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
+static func _floor_of(grid_cell: Vector3i) -> Vector3:
+	return CellSpace.to_world(grid_cell) - Vector3(0.0, BlockType.BLOCK_HEIGHT / 2.0, 0.0)
 
 
 ## Starts an errand: find a path to where a target is in reach, walk it, then
@@ -163,7 +163,7 @@ func restart_idle() -> void:
 ## Whether the steward is on an errand.
 ##
 ## Returns: True while thinking or walking an errand.
-func is_busy() -> bool:
+func _is_busy() -> bool:
 	return _action.is_valid()
 
 
@@ -211,7 +211,7 @@ func put_down(target: Vector3i, type: int) -> void:
 ##
 ## [param target]: The cell to take water from.
 func take_water(target: Vector3i) -> void:
-	carried_water = _water.take(target, WATER_LOAD)
+	_carried_water = _water.take(target, WATER_LOAD)
 	carried_types.append(BlockType.BLUE)
 	_show_carried()
 
@@ -222,7 +222,7 @@ func take_water(target: Vector3i) -> void:
 ## [param target]: The cell to put the bundle in.
 func pour(target: Vector3i) -> void:
 	BlockType.place(_grid, _water, target, BlockType.WATER_BUNDLE)
-	carried_water = 0.0
+	_carried_water = 0.0
 	carried_types.erase(BlockType.BLUE)
 	_show_carried()
 	blocks_changed.emit()
@@ -245,7 +245,7 @@ func _process(delta: float) -> void:
 		if not WorkerThreadPool.is_task_completed(_thinking):
 			return
 		_finish_thinking()
-	if is_busy():
+	if _is_busy():
 		_walk(SPEED * delta)
 	elif job != null:
 		_until_retry -= delta
@@ -263,12 +263,12 @@ func _walk(travel: float) -> void:
 		if not _grid.can_stand(_path[0]):
 			_end_errand()
 			return
-		var goal := floor_of(_path[0])
+		var goal := _floor_of(_path[0])
 		_face(goal)
 		var gap := position.distance_to(goal)
 		var distance_per_travel := 1.0
 		if _path[0].z > cell.z:
-			distance_per_travel = floor_of(cell).distance_to(goal) / CLIMB_TIME
+			distance_per_travel = _floor_of(cell).distance_to(goal) / CLIMB_TIME
 		if gap > travel * distance_per_travel:
 			position = position.move_toward(goal, travel * distance_per_travel)
 			return
@@ -282,7 +282,7 @@ func _walk(travel: float) -> void:
 		var matches: bool = _is_target.call(target)
 		_end_errand()
 		if matches:
-			_face(BlockRenderer.to_world(target))
+			_face(CellSpace.to_world(target))
 			action.call(target)
 			_until_retry = 0.0
 
